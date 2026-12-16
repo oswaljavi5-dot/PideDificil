@@ -263,18 +263,32 @@
       <input id="qrArchivo" type="file" accept="image/*" onchange="subirQR(this)">
       <div id="qrMsg" class="msg"></div></div>
 
-    <div class="card-panel"><h2>🕒 Horario y domicilio</h2>
+    <div class="card-panel"><h2>🕒 Horario</h2>
       <label class="check"><input type="checkbox" id="hSiempre" onchange="alternarSiempre()"> Atiendo las 24 horas</label>
       <div id="bloqueHoras"><div class="fila"><div><label>Abre</label><input type="time" id="hAbre"></div><div><label>Cierra</label><input type="time" id="hCierra"></div></div></div>
       <label>Días que atiendo</label><div class="dias" id="hDias"></div>
-      <label>Domicilio base (lo mínimo que cobras)</label><input id="hDomicilio" type="number" inputmode="numeric" placeholder="Ej: 3000" oninput="ejemploDomicilio()">
-      <label>Valor por kilómetro (déjalo en 0 si cobras siempre lo mismo)</label><input id="hPorKm" type="number" inputmode="numeric" placeholder="Ej: 1000" oninput="ejemploDomicilio()">
-      <label>Ubicación del negocio (desde aquí se mide la distancia)</label>
-      <div id="ubicNegocio" style="font-size:13px;margin:6px 0"></div>
-      <button type="button" class="btn-gris" style="margin-top:0" onclick="guardarUbicacionNegocio()">📍 Usar mi ubicación actual (estando en el negocio)</button>
-      <div id="ejemploDom" class="aviso verde hidden" style="font-size:13px"></div>
       <div id="horarioMsg" class="msg"></div>
-      <button class="btn-naranja" onclick="guardarHorario()">Guardar horario y domicilio</button></div>
+      <button class="btn-naranja" onclick="guardarHorario()">Guardar horario</button></div>
+
+    <div class="card-panel"><h2>🛵 Domicilio</h2>
+      <label><b>¿Cómo cobras el domicilio?</b></label>
+      <div class="metodos" id="modosDom">
+        <button type="button" class="metodo" data-dm="fijo" onclick="modoDomicilio('fijo')">💲 Valor fijo<small>Siempre el mismo valor</small></button>
+        <button type="button" class="metodo" data-dm="distancia" onclick="modoDomicilio('distancia')">📏 Según distancia<small>Base + valor por km</small></button>
+      </div>
+      <div id="domFijo">
+        <label>Valor del domicilio (se suma al total que paga el cliente)</label><input id="hDomFijo" type="number" inputmode="numeric" placeholder="Ej: 3000" oninput="ejemploDomicilio()">
+      </div>
+      <div id="domDistancia" class="hidden">
+        <label>Domicilio base (lo mínimo que cobras)</label><input id="hDomicilio" type="number" inputmode="numeric" placeholder="Ej: 3000" oninput="ejemploDomicilio()">
+        <label>Valor por kilómetro</label><input id="hPorKm" type="number" inputmode="numeric" placeholder="Ej: 1000" oninput="ejemploDomicilio()">
+        <label>Ubicación del negocio (desde aquí se mide la distancia)</label>
+        <div id="ubicNegocio" style="font-size:13px;margin:6px 0"></div>
+        <button type="button" class="btn-gris" style="margin-top:0" onclick="guardarUbicacionNegocio()">📍 Usar mi ubicación actual (estando en el negocio)</button>
+      </div>
+      <div id="ejemploDom" class="aviso verde hidden" style="font-size:13px"></div>
+      <div id="domMsg" class="msg"></div>
+      <button class="btn-naranja" onclick="guardarDomicilio()">Guardar domicilio</button></div>
 
     <div class="card-panel"><h2>🖼️ Foto de portada</h2>
       <input id="portadaImg" type="file" accept="image/*" onchange="subirPortada(this)">
@@ -467,7 +481,7 @@ function actualizarCarrito() {
     ? items.map(i => `• ${i.cant > 1 ? i.cant + '× ' : ''}${esc(i.nombre)} - ${money(i.precio * i.cant)}<button class="menos" aria-label="Quitar uno" onclick="quitar(${i.id})">−</button>`).join('<br>')
     : 'Aún no has agregado nada.';
   document.getElementById('negocioCarrito').textContent = n ? ' - ' + n.nombre : '';
-  document.getElementById('total').textContent = n && items.length ? (porDistancia(n) ? `Productos ${money(subtotalCarrito())} + domicilio según distancia (desde ${money(n.domicilio)})` : `Productos ${money(subtotalCarrito())} + domicilio ${money(n.domicilio)} = ${money(subtotalCarrito() + n.domicilio)}`) : 'Total: $0';
+  document.getElementById('total').textContent = n && items.length ? (porDistancia(n) ? `Productos ${money(subtotalCarrito())} + domicilio según distancia (desde ${money(n.domicilio)})` : `Total ${money(subtotalCarrito() + n.domicilio)} · productos ${money(subtotalCarrito())} + domicilio ${n.domicilio ? money(n.domicilio) : 'gratis'}`) : 'Total: $0';
   document.getElementById('btnPedir').disabled = !items.length || !n;
 }
 
@@ -520,7 +534,7 @@ function calcularDomicilio(n, lat, lng) {
   const km = Math.round(distanciaKm(n.lat, n.lng, lat, lng) * FACTOR_CALLES * 10) / 10;
   return {valor: Math.ceil((n.domicilio + n.por_km * km) / 500) * 500, km};
 }
-const textoDomicilio = n => porDistancia(n) ? `Domicilio desde ${money(n.domicilio)} según distancia` : `Domicilio ${money(n.domicilio)}`;
+const textoDomicilio = n => porDistancia(n) ? `Domicilio desde ${money(n.domicilio)} según distancia` : n.domicilio ? `Domicilio ${money(n.domicilio)}` : 'Domicilio gratis';
 const kmTexto = km => km == null ? '' : ` (${String(km).replace('.', ',')} km)`;
 
 // ---------- pago con QR ----------
@@ -831,7 +845,8 @@ async function renderNegocioPanel(cargarForm) {
   document.getElementById('qrActual').innerHTML = n.qr ? `<img class="qr-mini" src="${esc(n.qr)}?t=${Date.now()}" alt="Tu QR de pago">` : '<div class="aviso ambar">Todavía no has subido tu QR. Sin él tus clientes solo pueden pagar en efectivo.</div>';
   if (cargarForm) {
     document.getElementById('hSiempre').checked = h.siempre;
-    document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio; document.getElementById('hPorKm').value = n.por_km || 0;
+    document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio; document.getElementById('hDomFijo').value = n.domicilio; document.getElementById('hPorKm').value = n.por_km || '';
+    modoDomicilio(n.por_km > 0 ? 'distancia' : 'fijo');
     document.getElementById('hDias').innerHTML = ORDEN_CHIPS.map(c => `<button type="button" data-d="${c.d}" class="${h.dias.includes(c.d) ? 'on' : ''}" aria-label="${NOMBRES_DIA[c.d]}" onclick="this.classList.toggle('on')">${c.t}</button>`).join('');
     alternarSiempre();
   }
@@ -842,24 +857,50 @@ async function renderNegocioPanel(cargarForm) {
   ejemploDomicilio();
   renderProductos(n); renderPedidos(n.pedidos, true);
 }
+let modoDom = 'fijo';
+function modoDomicilio(m) {
+  modoDom = m;
+  document.querySelectorAll('#modosDom .metodo').forEach(b => b.classList.toggle('on', b.dataset.dm === m));
+  document.getElementById('domFijo').classList.toggle('hidden', m !== 'fijo');
+  document.getElementById('domDistancia').classList.toggle('hidden', m !== 'distancia');
+  if (m === 'distancia' && !document.getElementById('hDomicilio').value) document.getElementById('hDomicilio').value = document.getElementById('hDomFijo').value;
+  if (m === 'fijo' && !document.getElementById('hDomFijo').value) document.getElementById('hDomFijo').value = document.getElementById('hDomicilio').value;
+  mostrar('domMsg', ''); ejemploDomicilio();
+}
 function ejemploDomicilio() {
-  const base = parseInt(document.getElementById('hDomicilio').value, 10) || 0, km = parseInt(document.getElementById('hPorKm').value, 10) || 0;
   const el = document.getElementById('ejemploDom');
+  if (modoDom === 'fijo') {
+    const v = parseInt(document.getElementById('hDomFijo').value, 10) || 0;
+    el.innerHTML = v ? `El cliente paga los productos <b>+ ${money(v)}</b> de domicilio, todo en un solo pago. Ej: un pedido de $20.000 queda en <b>${money(20000 + v)}</b>.`
+      : 'Con el valor en 0 el domicilio es <b>gratis</b>.';
+    el.classList.remove('hidden'); return;
+  }
+  const base = parseInt(document.getElementById('hDomicilio').value, 10) || 0, km = parseInt(document.getElementById('hPorKm').value, 10) || 0;
   if (!km) { el.classList.add('hidden'); return; }
   const ej = d => money(Math.ceil((base + km * d) / 500) * 500);
   el.innerHTML = `Así quedaría: a 1 km cobras <b>${ej(1)}</b>, a 2 km <b>${ej(2)}</b>, a 3 km <b>${ej(3)}</b>.` +
     (datosNegocio && datosNegocio.lat == null ? '<br><b>Falta guardar la ubicación del negocio.</b>' : '');
   el.classList.remove('hidden');
 }
+async function guardarDomicilio() {
+  const v = id => document.getElementById(id).value.trim();
+  const body = modoDom === 'fijo' ? {domicilio: v('hDomFijo') || '0', por_km: '0'} : {domicilio: v('hDomicilio') || '0', por_km: v('hPorKm')};
+  if (modoDom === 'distancia' && !(parseInt(body.por_km, 10) > 0)) return mostrar('domMsg', 'Escribe cuánto cobras por kilómetro');
+  try {
+    await api('/mi-negocio/ajustes', {method: 'PUT', body});
+    await renderNegocioPanel(false);
+    mostrar('domMsg', modoDom === 'distancia' && datosNegocio.lat == null ? 'Guardado. Falta guardar la ubicación del negocio: mientras tanto se cobra el valor base.' : 'Domicilio guardado', 'ok');
+  } catch (e) { mostrar('domMsg', e.message); }
+}
 async function guardarUbicacionNegocio() {
-  if (!navigator.geolocation) return mostrar('horarioMsg', 'Tu navegador no permite usar la ubicación');
-  mostrar('horarioMsg', 'Buscando tu ubicación…', 'ok');
+  if (!navigator.geolocation) return mostrar('domMsg', 'Tu navegador no permite usar la ubicación');
+  mostrar('domMsg', 'Buscando tu ubicación…', 'ok');
   try {
     const pos = await leerUbicacion();
     await api('/mi-negocio/ajustes', {method: 'PUT', body: {lat: pos.coords.latitude, lng: pos.coords.longitude}});
-    await renderNegocioPanel(false); mostrar('horarioMsg', 'Ubicación del negocio guardada', 'ok');
+    await renderNegocioPanel(false); mostrar('domMsg', 'Ubicación del negocio guardada', 'ok');
   } catch (e) {
-    mostrar('horarioMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
+    mostrar('domMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
   }
 }
 function alternarSiempre() { document.getElementById('bloqueHoras').classList.toggle('hidden', document.getElementById('hSiempre').checked); }
@@ -867,7 +908,7 @@ async function guardarHorario() {
   const siempre = document.getElementById('hSiempre').checked;
   const dias = [...document.querySelectorAll('#hDias button.on')].map(b => parseInt(b.dataset.d, 10));
   try {
-    await api('/mi-negocio/ajustes', {method: 'PUT', body: {siempre, abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias, domicilio: document.getElementById('hDomicilio').value, por_km: document.getElementById('hPorKm').value}});
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: {siempre, abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias}});
     await renderNegocioPanel(false); mostrar('horarioMsg', 'Guardado', 'ok');
   } catch (e) { mostrar('horarioMsg', e.message); }
 }
