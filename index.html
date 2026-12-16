@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PideDificil - El Difícil</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}
+  body{background:#F2F7F3;padding-bottom:150px}
+  :root{--verde:#0E9F6E;--verde-oscuro:#065F46;--negro:#111827;--rojo:#B91C1C;--ambar:#B45309}
+  header{background:var(--negro);color:white;padding:18px 16px 22px;border-radius:0 0 24px 24px;position:sticky;top:0;z-index:20;box-shadow:0 4px 15px #0003}
+  header .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  header h1{font-size:22px} header h1 span{color:var(--verde)}
+  header p{font-size:12px;opacity:.85}
+  .botones{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .btn-admin{background:#1F2937;color:white;border:1px solid #374151;padding:7px 12px;border-radius:20px;font-size:12px;cursor:pointer}
+  .buscador{margin:14px;background:white;padding:12px 14px;border-radius:14px;box-shadow:0 2px 10px #0001;display:flex;gap:8px}
+  .buscador input{border:none;outline:none;flex:1;font-size:14px}
+  .cats{display:flex;gap:8px;overflow:auto;padding:0 14px;scrollbar-width:none}
+  .cats button{white-space:nowrap;border:none;background:white;padding:9px 16px;border-radius:20px;box-shadow:0 1px 5px #0001;cursor:pointer}
+  .cats button.act{background:var(--verde);color:white}
+  #listaNegocios{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:14px}
+  .negocio{background:white;border-radius:18px;overflow:hidden;box-shadow:0 3px 12px #0001;cursor:pointer}
+  .negocio.cerrado{opacity:.7} .negocio.cerrado img{filter:grayscale(.8)}
+  .negocio img,.negocio .sinfoto{width:100%;height:120px;object-fit:cover;display:block}
+  .sinfoto{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:42px}
+  .negocio-body{padding:11px}
+  .negocio-body h3{font-size:14px;line-height:1.2;min-height:34px}
+  .negocio-body p{font-size:11px;color:#777;margin:5px 0}
+  .badge{background:#D1FAE5;color:#065F46;font-size:10px;font-weight:bold;padding:5px 8px;border-radius:20px;display:inline-block}
+  .estado{font-size:11px;font-weight:600;margin:4px 0 6px;display:flex;align-items:center;gap:5px}
+  .estado .dot{width:8px;height:8px;border-radius:50%;background:var(--verde);flex-shrink:0}
+  .estado.off{color:var(--rojo)} .estado.off .dot{background:var(--rojo)} .estado.on{color:var(--verde-oscuro)}
+  .volver{background:white;border:none;padding:9px 16px;border-radius:20px;margin:12px;box-shadow:0 1px 5px #0001;cursor:pointer;display:none}
+  .detalle{background:white;margin:14px;border-radius:18px;overflow:hidden;box-shadow:0 3px 12px #0001}
+  .detalle>img,.detalle>.sinfoto{width:100%;height:180px;object-fit:cover;display:block}
+  .detalle-body{padding:14px}
+  .aviso{border-radius:10px;padding:10px 12px;font-size:13px;margin:8px 0}
+  .aviso.rojo{background:#FEE2E2;color:#991B1B} .aviso.ambar{background:#FEF3C7;color:#92400E} .aviso.verde{background:#D1FAE5;color:#065F46}
+  .sec-titulo{font-size:13px;font-weight:700;color:var(--verde-oscuro);margin:16px 0 0;padding-top:4px}
+  .item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 0;border-top:1px solid #eee}
+  .item.agotado .datos{opacity:.5}
+  .item img,.item .mini{width:64px;height:64px;border-radius:10px;object-fit:cover;flex-shrink:0}
+  .mini{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:24px}
+  .item b{color:var(--verde);display:block}
+  .desc{display:block;font-size:12px;color:#6B7280;margin:2px 0 3px;line-height:1.3;font-weight:400}
+  .add{background:var(--verde);color:white;border:none;padding:9px 14px;border-radius:20px;cursor:pointer;font-weight:bold;white-space:nowrap}
+  .add:disabled{background:#D1D5DB;color:#6B7280;cursor:not-allowed}
+  #carrito{position:fixed;bottom:0;left:0;right:0;background:white;padding:14px;border-top:1px solid #eee;box-shadow:0 -4px 15px #0001;z-index:30}
+  #lista{max-height:90px;overflow:auto}
+  .btn-pedir{display:block;width:100%;text-align:center;background:var(--verde);color:white;padding:12px;border-radius:12px;border:none;font-size:15px;font-weight:bold;margin-top:8px;cursor:pointer}
+  .btn-pedir:disabled{background:#B8C2BC;cursor:not-allowed}
+  .menos{background:#eee;border:none;border-radius:8px;width:22px;height:22px;cursor:pointer;margin-left:6px}
+  .panel{display:none;max-width:560px;margin:0 auto;padding:16px}
+  .card-panel{background:white;padding:18px;border-radius:18px;box-shadow:0 3px 12px #0001;margin-bottom:14px}
+  .card-panel h2,.hoja h2{font-size:19px;margin-bottom:10px}
+  .card-panel label,.hoja label{display:block;font-size:12px;color:#666;margin-top:8px}
+  .card-panel input:not([type=checkbox]):not([type=file]),.card-panel select,.card-panel textarea,.hoja input:not([type=checkbox]):not([type=file]),.hoja textarea{width:100%;padding:11px;border:1px solid #ddd;border-radius:10px;margin:6px 0;outline:none;font-size:14px;background:white;font-family:inherit}
+  .card-panel textarea,.hoja textarea{resize:vertical;min-height:64px}
+  .card-panel input:focus,.card-panel select:focus,.card-panel textarea:focus,.hoja input:focus,.hoja textarea:focus{border-color:var(--verde)}
+  input[type=file]{width:100%;margin:6px 0;font-size:13px}
+  .btn-naranja{background:var(--verde);color:white;border:none;padding:12px;width:100%;border-radius:12px;font-weight:bold;cursor:pointer;margin-top:8px;font-size:14px}
+  .btn-naranja:disabled{opacity:.6;cursor:wait}
+  .btn-gris{background:#eee;border:none;padding:10px;width:100%;border-radius:12px;cursor:pointer;margin-top:6px}
+  .btn-rojo{background:#FEE2E2;color:#991B1B;border:none;padding:10px;border-radius:10px;cursor:pointer;font-weight:600}
+  .btn-wa{display:block;text-align:center;background:#25D366;color:white;padding:11px;border-radius:12px;text-decoration:none;font-weight:bold;margin-top:8px}
+  .prod-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #eee}
+  .prod-row .info{display:flex;align-items:center;gap:10px;min-width:0}
+  .prod-row .acciones{display:flex;gap:6px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
+  .prod-row.agotado .nom{opacity:.55}
+  .thumb{width:46px;height:46px;border-radius:10px;object-fit:cover;flex-shrink:0}
+  .thumb.vacio{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:20px}
+  .pill{border:none;padding:6px 10px;border-radius:8px;cursor:pointer;font-size:12px;background:#E5E7EB;color:#111827}
+  .pill.ok{background:#D1FAE5;color:#065F46} .pill.warn{background:#FEF3C7;color:#92400E}
+  .del{background:#FFE5E5;color:#D00;border:none;padding:6px 10px;border-radius:8px;cursor:pointer;font-size:12px}
+  .dias{display:flex;gap:6px;margin:8px 0;flex-wrap:wrap}
+  .dias button{width:38px;height:38px;border-radius:50%;border:1px solid #ddd;background:white;cursor:pointer;font-weight:600}
+  .dias button.on{background:var(--verde);color:white;border-color:var(--verde)}
+  .fila{display:flex;gap:10px} .fila>div{flex:1}
+  .check{display:flex!important;align-items:center;gap:8px;margin:10px 0;font-size:14px!important;color:#111!important}
+  .check input{width:18px;height:18px;margin:0}
+  .msg{border-radius:10px;padding:10px 12px;font-size:13px;margin-top:8px;display:none}
+  .msg.ok{display:block;background:#D1FAE5;color:#065F46} .msg.err{display:block;background:#FFE5E5;color:#9B1C1C}
+  .vacio{text-align:center;padding:30px 20px;color:#777;grid-column:1/3}
+  .hidden{display:none!important}
+  .foto-prev{display:none;position:relative;margin:6px 0}
+  .foto-prev img{width:100%;max-height:200px;object-fit:cover;border-radius:12px;display:block}
+  .foto-prev button{position:absolute;top:8px;right:8px;background:#000a;color:white;border:none;border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer}
+  .contador{font-size:11px;color:#9CA3AF;text-align:right}
+  /* ventanas */
+  .overlay{position:fixed;inset:0;background:#000b;z-index:60;display:none;overflow:auto;-webkit-overflow-scrolling:touch}
+  .overlay.on{display:block}
+  .hoja{background:white;max-width:520px;margin:0 auto;min-height:100%;padding:18px 18px 40px;position:relative}
+  @media(min-width:600px){.hoja{margin:24px auto;min-height:0;border-radius:18px}}
+  .cerrar{position:absolute;top:10px;right:12px;background:#eee;border:none;width:34px;height:34px;border-radius:50%;font-size:18px;cursor:pointer}
+  .resumen{background:#F3F4F6;border-radius:12px;padding:12px;font-size:14px;margin:10px 0}
+  .resumen .l{display:flex;justify-content:space-between;gap:10px;padding:2px 0}
+  .resumen .t{border-top:1px solid #D1D5DB;margin-top:6px;padding-top:8px;font-weight:700;font-size:17px}
+  .qr-caja{text-align:center;border:2px dashed var(--verde);border-radius:16px;padding:14px;margin:12px 0}
+  .qr-caja img{width:100%;max-width:280px;border-radius:10px;background:white}
+  .qr-caja .valor{font-size:26px;font-weight:800;color:var(--verde-oscuro);margin:6px 0}
+  .pasos{font-size:13px;color:#444;margin:8px 0 0 18px;line-height:1.5}
+  .pill-estado{display:inline-block;padding:5px 11px;border-radius:20px;font-size:12px;font-weight:700}
+  .pe-por_verificar{background:#FEF3C7;color:#92400E} .pe-confirmado{background:#D1FAE5;color:#065F46}
+  .pe-entregado{background:#E5E7EB;color:#374151} .pe-rechazado{background:#FEE2E2;color:#991B1B}
+  .pedido{border:1px solid #E5E7EB;border-radius:14px;padding:12px;margin:10px 0}
+  .pedido.alerta{border:2px solid #F59E0B;background:#FFFBEB}
+  .pedido .cab{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+  .pedido .lin{font-size:13px;color:#374151;margin:2px 0}
+  .pedido .monto{font-size:20px;font-weight:800;color:var(--verde-oscuro);margin:6px 0}
+  .pedido .acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .pedido .acc button,.pedido .acc a{flex:1;min-width:120px;text-align:center;text-decoration:none;font-size:13px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .chip{background:#F3F4F6;border:none;border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer}
+  .qr-mini{width:130px;height:130px;object-fit:contain;border:1px solid #ddd;border-radius:10px;background:white;display:block;margin:8px 0}
+  .tabs{display:flex;gap:6px;background:white;border-radius:16px;padding:6px;box-shadow:0 3px 12px #0001;margin-bottom:14px;position:sticky;top:8px;z-index:15}
+  .tabs button{flex:1;border:none;background:transparent;padding:11px 6px;border-radius:12px;font-size:13px;font-weight:600;color:#4B5563;cursor:pointer;position:relative}
+  .tabs button.act{background:var(--verde);color:white}
+  .tabs .badge-n{display:inline-block;min-width:20px;height:20px;line-height:20px;padding:0 6px;border-radius:10px;background:#EF4444;color:white;font-size:11px;font-weight:700;margin-left:4px}
+  .tabs .punto{display:inline-block;width:9px;height:9px;border-radius:50%;background:#F59E0B;margin-left:4px}
+  .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
+</style>
+</head>
+<body>
+<div id="vistaCliente">
+<header>
+  <div class="top"><div><h1>🍔 Pide<span>Dificil</span></h1><p>El Difícil, Magdalena • Domicilio rápido</p></div>
+  <div class="botones"><button class="btn-admin" onclick="abrirSeguimiento()">📦 Mi pedido</button><button class="btn-admin" onclick="irPanel()">👤 Soy Negocio / Admin</button></div></div>
+</header>
+<div class="buscador">🔍 <input id="buscador" placeholder="Busca hamburguesas, perros, pizzas..." oninput="filtrar()"></div>
+<div class="cats" id="cats"></div>
+<button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
+<div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
+<div id="contenedorDetalle"></div>
+<div id="carrito">
+  <b>🛒 Tu Pedido <span id="negocioCarrito" style="color:var(--verde);font-weight:normal"></span></b>
+  <div id="lista" style="font-size:13px;color:#555;margin:6px 0">Aún no has agregado nada.</div>
+  <div id="total" style="font-weight:bold;font-size:14px">Total: $0</div>
+  <button id="btnPedir" class="btn-pedir" onclick="pedir()" disabled>Hacer pedido</button>
+  <button onclick="vaciar()" style="background:none;border:none;color:#999;font-size:12px;text-decoration:underline;cursor:pointer;margin-top:5px">Vaciar carrito</button>
+</div>
+</div>
+
+<!-- Pago del pedido -->
+<div class="overlay" id="ovCheckout"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovCheckout')" aria-label="Cerrar">×</button><div id="checkoutCuerpo"></div></div></div>
+<!-- Seguimiento -->
+<div class="overlay" id="ovSeguir"><div class="hoja"><button class="cerrar" onclick="cerrarSeguimiento()" aria-label="Cerrar">×</button>
+  <h2>📦 Seguir mi pedido</h2>
+  <div id="segBanner"></div>
+  <label>Código de tu pedido</label>
+  <div class="fila"><div><input id="segCodigo" placeholder="Ej: K7M2QX" maxlength="6" autocapitalize="characters" style="text-transform:uppercase" onkeydown="if(event.key==='Enter')consultarPedido()"></div><div style="flex:0 0 auto"><button class="btn-naranja" style="margin-top:6px;width:auto;padding:11px 18px" onclick="consultarPedido()">Buscar</button></div></div>
+  <div class="chips" id="segGuardados"></div>
+  <div id="segResultado"></div>
+</div></div>
+<!-- Visor de imágenes -->
+<div class="overlay" id="ovImagen" onclick="cerrarOverlay('ovImagen')"><button class="cerrar" style="position:fixed" onclick="cerrarOverlay('ovImagen')" aria-label="Cerrar">×</button><img id="visorImg" class="visor" alt=""></div>
+
+<div id="vistaPanel" class="panel">
+  <div class="card-panel" id="loginCard">
+    <h2>👤 Entrar a mi negocio</h2>
+    <p style="font-size:13px;color:#777">Usa el usuario y la clave que te dio el administrador.</p>
+    <input id="loginUser" placeholder="Usuario" autocomplete="username" autocapitalize="none">
+    <input id="loginPass" type="password" placeholder="Clave" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
+    <div id="loginMsg" class="msg"></div>
+    <button class="btn-naranja" id="btnLogin" onclick="login()">Entrar</button>
+    <button class="btn-gris" onclick="volverCliente()">← Volver a la app de clientes</button>
+  </div>
+
+  <div id="panelAdmin" class="hidden">
+    <div class="card-panel"><h2>🛠️ Panel Admin</h2>
+      <label>Nombre del negocio</label><input id="nuevoNombre" placeholder="Ej: Hamburguesas El Flaco">
+      <label>Usuario (para entrar)</label><input id="nuevoUser" placeholder="Ej: flaco" autocapitalize="none">
+      <label>Clave (mínimo 6 caracteres)</label><input id="nuevoPass" placeholder="Ej: flaco2026">
+      <label>WhatsApp</label><input id="nuevoWhats" inputmode="numeric" placeholder="Ej: 3001234567">
+      <label>Categoría (elige una o escribe una nueva)</label>
+      <input id="nuevoCat" list="listaCats" placeholder="Ej: Hamburguesas, Pollo, Bebidas...">
+      <datalist id="listaCats"></datalist>
+      <label>Foto de portada (opcional)</label>
+      <input id="nuevoImg" type="file" accept="image/*" onchange="vistaPrevia(this,'prevNuevo')">
+      <div class="foto-prev" id="prevNuevo"><img alt="Vista previa"></div>
+      <div id="adminMsg" class="msg"></div>
+      <button class="btn-naranja" id="btnCrear" onclick="crearNegocio()">+ Crear acceso para negocio</button>
+      <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
+    <div class="card-panel"><h2>Negocios creados</h2><div id="listaAdmin"></div></div>
+  </div>
+
+  <div id="panelNegocio" class="hidden">
+    <div class="card-panel"><h2 id="tituloNegocio">Mi Negocio</h2>
+      <p id="infoNegocio" style="font-size:13px;color:#666"></p>
+      <div id="estadoNegocio" class="estado" style="margin-top:8px"></div>
+      <label class="check"><input type="checkbox" id="pausado" onchange="guardarPausa()"> Pausar pedidos por hoy (mostrar como cerrado)</label>
+      <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
+
+    <div class="tabs" id="tabsNegocio" role="tablist">
+      <button class="act" id="tabBtnPedidos" role="tab" onclick="irTab('pedidos')">🧾 Pedidos<span id="badgePedidos"></span></button>
+      <button id="tabBtnProductos" role="tab" onclick="irTab('productos')">📋 Productos</button>
+      <button id="tabBtnNegocio" role="tab" onclick="irTab('negocio')">⚙️ Mi negocio<span id="puntoNegocio"></span></button>
+    </div>
+
+    <div id="tabPedidos">
+    <div class="card-panel" id="cardPedidos"><h2>🧾 Pedidos <button class="pill" style="float:right" onclick="actualizarPedidos()">↻ Actualizar</button></h2>
+      <div id="avisoNuevos"></div>
+      <div id="listaPedidos"></div></div>
+    </div>
+
+    <div id="tabNegocio" class="hidden">
+    <div class="card-panel"><h2>💳 Código QR de pago</h2>
+      <p style="font-size:13px;color:#666">Sube el QR de tu Nequi, Bancolombia, Bre-B u otra cuenta. Los clientes lo verán al pagar y te mandarán la captura del comprobante.</p>
+      <div id="qrActual"></div>
+      <input id="qrArchivo" type="file" accept="image/*" onchange="subirQR(this)">
+      <div id="qrMsg" class="msg"></div></div>
+
+    <div class="card-panel"><h2>🕒 Horario y domicilio</h2>
+      <label class="check"><input type="checkbox" id="hSiempre" onchange="alternarSiempre()"> Atiendo las 24 horas</label>
+      <div id="bloqueHoras"><div class="fila"><div><label>Abre</label><input type="time" id="hAbre"></div><div><label>Cierra</label><input type="time" id="hCierra"></div></div></div>
+      <label>Días que atiendo</label><div class="dias" id="hDias"></div>
+      <label>Valor del domicilio (se suma al pedido)</label><input id="hDomicilio" type="number" inputmode="numeric" placeholder="Ej: 3000">
+      <div id="horarioMsg" class="msg"></div>
+      <button class="btn-naranja" onclick="guardarHorario()">Guardar horario y domicilio</button></div>
+
+    <div class="card-panel"><h2>🖼️ Foto de portada</h2>
+      <input id="portadaImg" type="file" accept="image/*" onchange="subirPortada(this)">
+      <div id="portadaMsg" class="msg"></div></div>
+    </div>
+
+    <div id="tabProductos" class="hidden">
+    <div class="card-panel" id="formProducto"><h2 id="tituloForm">➕ Agregar producto</h2>
+      <input id="prodNombre" placeholder="Nombre. Ej: Hamburguesa Doble" maxlength="80">
+      <input id="prodPrecio" type="number" inputmode="numeric" placeholder="Precio. Ej: 18000">
+      <label>Descripción (opcional). Cuéntale al cliente qué trae</label>
+      <textarea id="prodDesc" maxlength="200" placeholder="Ej: Carne de res 150 g, queso, tocineta y papas" oninput="contarDesc()"></textarea>
+      <div class="contador" id="contDesc">0 / 200</div>
+      <label>Sección del menú (opcional). Ej: Combos, Bebidas, Adicionales</label>
+      <input id="prodSeccion" list="listaSecciones" placeholder="Sin sección">
+      <datalist id="listaSecciones"></datalist>
+      <label>Foto del plato (puedes tomarla con la cámara)</label>
+      <input id="prodFoto" type="file" accept="image/*" onchange="elegirFoto(this)">
+      <div class="foto-prev" id="fotoPrev"><img id="fotoPrevImg" alt="Vista previa"><button type="button" onclick="quitarFoto()">Quitar foto</button></div>
+      <div id="prodMsg" class="msg"></div>
+      <button class="btn-naranja" id="btnProducto" onclick="guardarProducto()">Guardar producto</button>
+      <button class="btn-gris hidden" id="btnCancelarEdicion" onclick="limpiarFormProducto()">Cancelar edición</button></div>
+
+    <div class="card-panel"><h2>📋 Mis productos</h2><div id="listaProductosNegocio"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- utilidades ----------
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => '$' + Number(n).toLocaleString('es-CO');
+const NOMBRES_DIA = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const ORDEN_CHIPS = [{d:1,t:'L'},{d:2,t:'M'},{d:3,t:'X'},{d:4,t:'J'},{d:5,t:'V'},{d:6,t:'S'},{d:0,t:'D'}];
+const ICONOS = {Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
+const icono = c => ICONOS[c] || '🍽️';
+const CATS_BASE = ['Hamburguesas','Salchipapas','Pizzas','Perros'];
+const TITULO_BASE = document.title;
+const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/Bogota', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
+
+let token = localStorage.getItem('pide_token') || null;
+let tipoSesion = localStorage.getItem('pide_tipo') || null;
+function guardarSesion(t, tipo) {
+  token = t; tipoSesion = tipo;
+  if (t) { localStorage.setItem('pide_token', t); localStorage.setItem('pide_tipo', tipo); }
+  else { localStorage.removeItem('pide_token'); localStorage.removeItem('pide_tipo'); }
+}
+async function api(ruta, {method='GET', body, form} = {}) {
+  const headers = {};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  let data;
+  if (form) data = form; else if (body) { headers['Content-Type'] = 'application/json'; data = JSON.stringify(body); }
+  const r = await fetch('/api' + ruta, {method, headers, body: data});
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && token) guardarSesion(null, null);
+  if (!r.ok) throw new Error(j.error || 'Algo salió mal. Intenta de nuevo.');
+  return j;
+}
+function mostrar(id, texto, tipo) { const el = document.getElementById(id); el.className = texto ? 'msg ' + (tipo || 'err') : 'msg'; el.textContent = texto || ''; }
+function abrirOverlay(id) { document.getElementById(id).classList.add('on'); document.body.style.overflow = 'hidden'; }
+function cerrarOverlay(id) {
+  document.getElementById(id).classList.remove('on');
+  if (!document.querySelector('.overlay.on')) document.body.style.overflow = '';
+}
+
+// Las fotos se reducen en el celular antes de subirlas. El fondo se pinta de blanco para no dañar los QR con fondo transparente.
+function comprimir(file, max, calidad) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const r = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * r)); c.height = Math.max(1, Math.round(img.height * r));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => b ? res(b) : rej(new Error('No se pudo procesar la imagen')), 'image/jpeg', calidad);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Esa imagen no se puede leer. Prueba con otra.')); };
+    img.src = url;
+  });
+}
+function vistaPrevia(input, idCaja) {
+  const caja = document.getElementById(idCaja);
+  if (input.files[0]) { caja.querySelector('img').src = URL.createObjectURL(input.files[0]); caja.style.display = 'block'; } else caja.style.display = 'none';
+}
+
+// ---------- horarios (hora de Colombia) ----------
+const HORARIO_DEFECTO = {siempre:false, abre:'10:00', cierra:'22:00', dias:[0,1,2,3,4,5,6], pausado:false};
+function ahora() {
+  const p = new Intl.DateTimeFormat('en-US', {timeZone:'America/Bogota', weekday:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).formatToParts(new Date());
+  const g = t => p.find(x => x.type === t).value;
+  return {dow: ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(g('weekday')), min: parseInt(g('hour'), 10) * 60 + parseInt(g('minute'), 10)};
+}
+const aMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+function fmt(t) { let [h, m] = String(t).split(':').map(Number); const s = h >= 12 ? 'p. m.' : 'a. m.'; h = h % 12 || 12; return h + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + s; }
+function estado(n) {
+  const h = Object.assign({}, HORARIO_DEFECTO, n.horario || {});
+  if (h.pausado) return {abierto:false, texto:'Cerrado por hoy'};
+  if (h.siempre) return {abierto:true, texto:'Abierto las 24 horas'};
+  if (!h.dias.length) return {abierto:false, texto:'Sin días de atención'};
+  const {dow, min} = ahora(), a = aMin(h.abre), c = aMin(h.cierra), dias = h.dias;
+  const abierto = a < c ? dias.includes(dow) && min >= a && min < c : (dias.includes(dow) && min >= a) || (dias.includes((dow + 6) % 7) && min < c);
+  if (abierto) return {abierto:true, texto:'Abierto · cierra ' + fmt(h.cierra)};
+  for (let d = 0; d <= 7; d++) {
+    const dia = (dow + d) % 7;
+    if (!dias.includes(dia) || (d === 0 && min >= a)) continue;
+    return {abierto:false, texto:'Cerrado · abre ' + (d === 0 ? 'hoy' : d === 1 ? 'mañana' : 'el ' + NOMBRES_DIA[dia]) + ' a las ' + fmt(h.abre)};
+  }
+  return {abierto:false, texto:'Cerrado'};
+}
+const lineaEstado = n => { const e = estado(n); return `<div class="estado ${e.abierto ? 'on' : 'off'}"><span class="dot"></span>${esc(e.texto)}</div>`; };
+
+// ---------- vista cliente ----------
+let negocios = [], categoriaActual = 'Todo', textoBusqueda = '', negocioActual = null;
+let carrito = {}, negocioCarritoId = null;
+const buscarNegocio = id => negocios.find(n => String(n.id) === String(id));
+
+function categorias() {
+  const todas = [...CATS_BASE];
+  negocios.map(n => n.categoria).filter(Boolean).forEach(c => { if (!todas.some(x => x.toLowerCase() === c.toLowerCase())) todas.push(c); });
+  return todas;
+}
+function renderCats() {
+  if (categoriaActual !== 'Todo' && !categorias().includes(categoriaActual)) categoriaActual = 'Todo';
+  document.getElementById('cats').innerHTML = ['Todo', ...categorias()].map(c =>
+    `<button class="${c === categoriaActual ? 'act' : ''}" data-c="${esc(c)}" onclick="filtrarCat(this.dataset.c)">${c === 'Todo' ? '' : icono(c) + ' '}${esc(c)}</button>`).join('');
+}
+async function cargarNegocios() {
+  try { negocios = await api('/negocios'); renderNegocios(); }
+  catch (e) { document.getElementById('listaNegocios').innerHTML = '<p class="vacio">No pudimos cargar los negocios. Si pasó un rato sin visitas, el servidor puede estar despertando. <a href="#" onclick="cargarNegocios();return false">Reintentar</a></p>'; }
+}
+const portada = n => n.img ? `<img src="${esc(n.img)}" alt="${esc(n.nombre)}" loading="lazy">` : `<div class="sinfoto">${icono(n.categoria)}</div>`;
+function renderNegocios() {
+  renderCats();
+  const lista = negocios
+    .filter(n => (categoriaActual === 'Todo' || n.categoria === categoriaActual) && (!textoBusqueda || n.nombre.toLowerCase().includes(textoBusqueda)))
+    .map(n => ({n, e: estado(n)})).sort((a, b) => b.e.abierto - a.e.abierto);
+  document.getElementById('listaNegocios').innerHTML = lista.length
+    ? lista.map(({n, e}) => `<div class="negocio ${e.abierto ? '' : 'cerrado'}" onclick="abrirNegocio('${esc(n.id)}')">${portada(n)}<div class="negocio-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p>Domicilio ${money(n.domicilio)}</p><span class="badge">${esc(n.categoria.toUpperCase())}</span></div></div>`).join('')
+    : `<p class="vacio">${negocios.length ? 'No hay negocios con ese filtro' : 'Aún no hay negocios registrados. ¿Tienes un negocio? Toca "Soy Negocio / Admin" arriba.'}</p>`;
+}
+function agruparSecciones(productos) {
+  const orden = [], mapa = {};
+  productos.forEach(p => { const s = p.seccion || ''; if (!mapa[s]) { mapa[s] = []; orden.push(s); } mapa[s].push(p); });
+  return orden.sort((a, b) => (b === '') - (a === '')).map(s => ({seccion: s, items: mapa[s]}));
+}
+function abrirNegocio(id) {
+  negocioActual = buscarNegocio(id);
+  const n = negocioActual, e = estado(n);
+  document.getElementById('listaNegocios').style.display = 'none';
+  document.getElementById('btnVolver').style.display = 'block';
+  const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
+  const prods = grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Menú')}</div>` : '') +
+    g.items.map(p => {
+      const bloqueado = !e.abierto || p.agotado;
+      return `<div class="item ${p.agotado ? 'agotado' : ''}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
+    }).join('')).join('');
+  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">Domicilio ${money(n.domicilio)} • Pagas con QR</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${!n.qr ? '<div class="aviso ambar">Este negocio aún no configuró su QR de pago, por ahora no puede recibir pedidos por la app.</div>' : ''}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
+  window.scrollTo(0, 0);
+}
+function volver() { document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
+function filtrar() { textoBusqueda = document.getElementById('buscador').value.toLowerCase(); renderNegocios(); }
+function filtrarCat(cat) { categoriaActual = cat; renderNegocios(); }
+
+function agregar(pid) {
+  const n = negocioActual; if (!n) return;
+  const p = n.productos.find(x => x.id === pid);
+  if (!p || p.agotado || !estado(n).abierto) return;
+  if (negocioCarritoId && String(negocioCarritoId) !== String(n.id)) {
+    const otro = buscarNegocio(negocioCarritoId);
+    if (!confirm('Ya tienes un pedido de ' + (otro ? otro.nombre : 'otro negocio') + '. ¿Borrarlo y pedir solo en ' + n.nombre + '?')) return;
+    vaciar();
+  }
+  negocioCarritoId = n.id;
+  if (!carrito[pid]) carrito[pid] = {id: pid, nombre: p.nombre, precio: p.precio, cant: 0};
+  carrito[pid].cant++;
+  actualizarCarrito();
+}
+function quitar(pid) {
+  if (!carrito[pid]) return;
+  if (--carrito[pid].cant <= 0) delete carrito[pid];
+  if (!Object.keys(carrito).length) negocioCarritoId = null;
+  actualizarCarrito();
+}
+function vaciar() { carrito = {}; negocioCarritoId = null; actualizarCarrito(); }
+const subtotalCarrito = () => Object.values(carrito).reduce((s, i) => s + i.precio * i.cant, 0);
+function actualizarCarrito() {
+  const items = Object.values(carrito), n = negocioCarritoId ? buscarNegocio(negocioCarritoId) : null;
+  document.getElementById('lista').innerHTML = items.length
+    ? items.map(i => `• ${i.cant > 1 ? i.cant + '× ' : ''}${esc(i.nombre)} - ${money(i.precio * i.cant)}<button class="menos" aria-label="Quitar uno" onclick="quitar(${i.id})">−</button>`).join('<br>')
+    : 'Aún no has agregado nada.';
+  document.getElementById('negocioCarrito').textContent = n ? ' - ' + n.nombre : '';
+  document.getElementById('total').textContent = n && items.length ? `Productos ${money(subtotalCarrito())} + domicilio ${money(n.domicilio)} = ${money(subtotalCarrito() + n.domicilio)}` : 'Total: $0';
+  document.getElementById('btnPedir').disabled = !items.length || !n;
+}
+
+// ---------- pago con QR ----------
+let comprobanteBlob = null, pidiendo = false;
+async function pedir() {
+  if (!negocioCarritoId || !Object.keys(carrito).length) return;
+  try { negocios = await api('/negocios'); } catch (e) { return alert('No pudimos revisar el menú. Revisa tu conexión e intenta de nuevo.'); }
+  const n = buscarNegocio(negocioCarritoId);
+  if (!n) { vaciar(); return alert('Ese negocio ya no está disponible.'); }
+  const e = estado(n);
+  if (!e.abierto) return alert(n.nombre + ' no está recibiendo pedidos ahora. ' + e.texto + '.');
+  const quitados = [];
+  Object.values(carrito).forEach(i => { const p = n.productos.find(x => x.id === i.id); if (!p || p.agotado) { quitados.push(i.nombre); delete carrito[i.id]; } else { i.precio = p.precio; i.nombre = p.nombre; } });
+  if (quitados.length) {
+    if (!Object.keys(carrito).length) negocioCarritoId = null;
+    actualizarCarrito();
+    return alert('Se agotó o ya no está: ' + quitados.join(', ') + '. Lo quitamos de tu pedido, revísalo y vuelve a intentar.');
+  }
+  actualizarCarrito();
+  comprobanteBlob = null;
+  const c = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
+  const sub = subtotalCarrito(), total = sub + n.domicilio;
+  document.getElementById('checkoutCuerpo').innerHTML = `
+    <h2>Confirma tu pedido</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
+    <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
+      <div class="l" style="color:#555"><span>Domicilio</span><span>${money(n.domicilio)}</span></div>
+      <div class="l t"><span>Total a pagar</span><span>${money(total)}</span></div></div>
+    <label>Tu nombre</label><input id="cNombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej: Carlos Pérez">
+    <label>Tu celular</label><input id="cTel" inputmode="tel" maxlength="20" value="${esc(c.tel || '')}" placeholder="Ej: 3001234567">
+    <label>Dirección o barrio para el domicilio</label><input id="cDir" maxlength="160" value="${esc(c.dir || '')}" placeholder="Ej: Calle 5 #4-3, barrio Centro">
+    <label>Notas (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="Ej: sin cebolla, tocar el timbre"></textarea>
+    ${n.qr ? `<div class="qr-caja"><b>1. Paga con este QR</b><div class="valor">${money(total)}</div>
+        <img src="${esc(n.qr)}" alt="Código QR de pago de ${esc(n.nombre)}"><div style="margin-top:8px"><a href="${esc(n.qr)}" download="qr-${esc(n.nombre)}.jpg" style="font-size:13px;color:#065F46">Descargar el QR</a></div>
+        <ol class="pasos" style="text-align:left"><li>Abre tu app de pagos (Nequi, Bancolombia, etc.).</li><li>Escanea el QR o súbelo desde la galería.</li><li>Paga <b>exactamente ${money(total)}</b>.</li><li>Toma una captura de pantalla del comprobante.</li></ol></div>
+      <label><b>2. Sube la captura de tu pago</b></label>
+      <input id="cComprobante" type="file" accept="image/*" onchange="elegirComprobante(this)">
+      <div class="foto-prev" id="compPrev"><img id="compPrevImg" alt="Tu comprobante"></div>
+      <div class="aviso verde" style="font-size:12px">El negocio revisará que el pago haya llegado antes de preparar tu pedido.</div>
+      <div id="checkoutMsg" class="msg"></div>
+      <button class="btn-naranja" id="btnEnviarPedido" onclick="enviarPedido(${n.id}, ${total})">Enviar comprobante y hacer pedido</button>`
+      : `<div class="aviso ambar">Este negocio aún no configuró su QR de pago, así que no puede recibir pedidos por la app. Puedes escribirle por WhatsApp: <a href="https://wa.me/${esc(n.whatsapp)}" target="_blank" rel="noopener">abrir chat</a></div>`}
+    <button class="btn-gris" onclick="cerrarOverlay('ovCheckout')">← Volver y cambiar mi pedido</button>`;
+  abrirOverlay('ovCheckout');
+  document.querySelector('#ovCheckout').scrollTop = 0;
+}
+async function elegirComprobante(input) {
+  const f = input.files[0]; if (!f) return;
+  mostrar('checkoutMsg', '');
+  try {
+    comprobanteBlob = await comprimir(f, 1600, 0.78);
+    document.getElementById('compPrevImg').src = URL.createObjectURL(comprobanteBlob);
+    document.getElementById('compPrev').style.display = 'block';
+  } catch (e) { comprobanteBlob = null; mostrar('checkoutMsg', e.message); }
+}
+async function enviarPedido(negocioId, total) {
+  if (pidiendo) return;
+  const v = id => document.getElementById(id).value.trim();
+  const nombre = v('cNombre'), tel = v('cTel'), dir = v('cDir');
+  if (nombre.length < 2) return mostrar('checkoutMsg', 'Escribe tu nombre');
+  if (tel.replace(/\D/g, '').length < 7) return mostrar('checkoutMsg', 'Escribe tu número de celular');
+  if (dir.length < 5) return mostrar('checkoutMsg', 'Escribe tu dirección o barrio');
+  if (!comprobanteBlob) return mostrar('checkoutMsg', 'Sube la captura de pantalla de tu pago');
+  pidiendo = true; const btn = document.getElementById('btnEnviarPedido'); btn.disabled = true; btn.textContent = 'Enviando…'; mostrar('checkoutMsg', '');
+  try {
+    const f = new FormData();
+    f.append('negocio_id', negocioId);
+    f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant}))));
+    f.append('nombre', nombre); f.append('telefono', tel); f.append('direccion', dir); f.append('notas', v('cNotas'));
+    f.append('total_esperado', total);
+    f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
+    const r = await api('/pedidos', {method: 'POST', form: f});
+    localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir}));
+    guardarCodigo(r.codigo);
+    vaciar(); cerrarOverlay('ovCheckout');
+    abrirSeguimiento(r.codigo, true);
+  } catch (e) { mostrar('checkoutMsg', e.message); btn.disabled = false; btn.textContent = 'Enviar comprobante y hacer pedido'; }
+  pidiendo = false;
+}
+
+// ---------- seguimiento del pedido ----------
+const INFO_ESTADO = {
+  por_verificar: {txt:'Pago por verificar', det:'El negocio está revisando tu pago. Te avisamos aquí apenas lo confirme.'},
+  confirmado: {txt:'Pago confirmado · en preparación', det:'¡Listo! El negocio recibió tu pago y está preparando tu pedido.'},
+  entregado: {txt:'Entregado', det:'Tu pedido fue entregado. ¡Buen provecho!'},
+  rechazado: {txt:'Pago rechazado', det:'El negocio no pudo confirmar tu pago. Revisa el motivo y envía otra captura.'}
+};
+let codigoActual = null, pollSeguimiento = null, comprobanteReenvio = null;
+const codigosGuardados = () => { try { return JSON.parse(localStorage.getItem('pide_pedidos') || '[]'); } catch (e) { return []; } };
+function guardarCodigo(c) { localStorage.setItem('pide_pedidos', JSON.stringify([c, ...codigosGuardados().filter(x => x !== c)].slice(0, 8))); }
+function abrirSeguimiento(codigo, recienEnviado) {
+  document.getElementById('segBanner').innerHTML = recienEnviado ? `<div class="aviso verde"><b>¡Pedido enviado!</b> Guarda tu código: <b style="font-size:18px">${esc(codigo)}</b>. Con él puedes ver cómo va tu pedido en cualquier momento.</div>` : '';
+  document.getElementById('segGuardados').innerHTML = codigosGuardados().map(c => `<button class="chip" data-c="${esc(c)}" onclick="document.getElementById('segCodigo').value=this.dataset.c;consultarPedido()">${esc(c)}</button>`).join('');
+  document.getElementById('segResultado').innerHTML = '';
+  document.getElementById('segCodigo').value = codigo || '';
+  abrirOverlay('ovSeguir');
+  if (codigo) consultarPedido(); else if (codigosGuardados().length === 1) { document.getElementById('segCodigo').value = codigosGuardados()[0]; consultarPedido(); }
+  clearInterval(pollSeguimiento);
+  pollSeguimiento = setInterval(() => { if (codigoActual) consultarPedido(true); }, 15000);
+}
+function cerrarSeguimiento() { clearInterval(pollSeguimiento); codigoActual = null; cerrarOverlay('ovSeguir'); }
+async function consultarPedido(silencioso) {
+  const codigo = document.getElementById('segCodigo').value.trim().toUpperCase();
+  if (!codigo) return;
+  try {
+    const p = await api('/pedidos/' + encodeURIComponent(codigo));
+    codigoActual = codigo; guardarCodigo(codigo);
+    const info = INFO_ESTADO[p.estado] || {txt: p.estado, det: ''};
+    const cli = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
+    const aviso = encodeURIComponent(`Hola ${p.negocio}, soy ${cli.nombre || 'un cliente'}. Hice el pedido ${p.codigo} por ${money(p.total)} y ya envié el comprobante de pago.`);
+    const el = document.getElementById('segResultado');
+    if (silencioso && el.dataset.estado === p.estado && el.dataset.codigo === codigo) return;
+    el.dataset.estado = p.estado; el.dataset.codigo = codigo;
+    el.innerHTML = `<div class="pedido"><div class="cab"><b>${esc(p.negocio)}</b><span class="pill-estado pe-${esc(p.estado)}">${esc(info.txt)}</span></div>
+      <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
+      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>Total pagado</span><span>${money(p.total)}</span></div></div>
+      <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : p.estado === 'por_verificar' ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
+      ${p.estado === 'rechazado' ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
+      <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
+  } catch (e) { if (!silencioso) document.getElementById('segResultado').innerHTML = `<div class="aviso rojo">${esc(e.message)}</div>`; }
+}
+async function reenviarComprobante(input, codigo) {
+  const f = input.files[0]; if (!f) return; mostrar('reMsg', 'Enviando…', 'ok');
+  try {
+    const fd = new FormData(); fd.append('comprobante', await comprimir(f, 1600, 0.78), 'comprobante.jpg');
+    await api('/pedidos/' + codigo + '/comprobante', {method: 'POST', form: fd});
+    document.getElementById('segResultado').dataset.estado = ''; consultarPedido();
+  } catch (e) { mostrar('reMsg', e.message); }
+  input.value = '';
+}
+
+// ---------- panel ----------
+let datosNegocio = null, pollPanel = null, vistosPorVerificar = null, audioCtx = null;
+function irPanel() { document.getElementById('vistaCliente').style.display = 'none'; document.getElementById('vistaPanel').style.display = 'block'; if (token) entrarSegunTipo(); }
+function volverCliente() { detenerPoll(); document.getElementById('vistaPanel').style.display = 'none'; document.getElementById('vistaCliente').style.display = 'block'; document.title = TITULO_BASE; volver(); cargarNegocios(); }
+function mostrarPanel(cual) { ['loginCard','panelAdmin','panelNegocio'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== cual)); }
+async function entrarSegunTipo() {
+  try {
+    if (tipoSesion === 'admin') { mostrarPanel('panelAdmin'); await renderAdmin(); }
+    else { mostrarPanel('panelNegocio'); irTab('pedidos'); await renderNegocioPanel(true); iniciarPoll(); }
+  } catch (e) { cerrarSesion(); mostrar('loginMsg', e.message); }
+}
+async function login() {
+  const btn = document.getElementById('btnLogin'); btn.disabled = true; mostrar('loginMsg', '');
+  try {
+    prepararSonido();
+    const r = await api('/login', {method: 'POST', body: {usuario: document.getElementById('loginUser').value, clave: document.getElementById('loginPass').value}});
+    guardarSesion(r.token, r.tipo); document.getElementById('loginPass').value = '';
+    await entrarSegunTipo();
+  } catch (e) { mostrar('loginMsg', e.message); }
+  btn.disabled = false;
+}
+function cerrarSesion() { detenerPoll(); guardarSesion(null, null); datosNegocio = null; vistosPorVerificar = null; document.title = TITULO_BASE; limpiarFormProducto(); mostrarPanel('loginCard'); }
+function prepararSonido() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {} }
+function beep() {
+  try { if (!audioCtx) return; const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination); o.frequency.value = 880; g.gain.value = 0.2; o.start(); o.stop(audioCtx.currentTime + 0.3); } catch (e) {}
+}
+function iniciarPoll() { detenerPoll(); pollPanel = setInterval(() => { if (tipoSesion === 'negocio' && token) actualizarPedidos(true); }, 20000); }
+function detenerPoll() { clearInterval(pollPanel); pollPanel = null; }
+
+// admin
+async function crearNegocio() {
+  const btn = document.getElementById('btnCrear'); btn.disabled = true; mostrar('adminMsg', '');
+  try {
+    const v = id => document.getElementById(id).value, f = new FormData();
+    f.append('nombre', v('nuevoNombre')); f.append('usuario', v('nuevoUser')); f.append('clave', v('nuevoPass')); f.append('whatsapp', v('nuevoWhats')); f.append('categoria', v('nuevoCat'));
+    const arch = document.getElementById('nuevoImg').files[0]; if (arch) f.append('img', await comprimir(arch, 1000, 0.8), 'portada.jpg');
+    await api('/admin/negocios', {method: 'POST', form: f});
+    mostrar('adminMsg', `Negocio creado. Puede entrar con usuario "${v('nuevoUser').toLowerCase()}" y la clave que escribiste. Recuérdale subir su QR de pago.`, 'ok');
+    ['nuevoNombre','nuevoUser','nuevoPass','nuevoWhats','nuevoCat','nuevoImg'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('prevNuevo').style.display = 'none';
+    await renderAdmin();
+  } catch (e) { mostrar('adminMsg', e.message); }
+  btn.disabled = false;
+}
+async function renderAdmin() {
+  const lista = await api('/admin/negocios');
+  document.getElementById('listaCats').innerHTML = [...new Set([...CATS_BASE, ...lista.map(n => n.categoria)])].map(c => `<option value="${esc(c)}">`).join('');
+  document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
+    `<div class="prod-row"><div><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">Usuario: ${esc(n.usuario)} • ${esc(n.categoria)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR</b>'}</span></div><button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div>`).join('')
+    : '<p style="color:#888">Todavía no has creado negocios.</p>';
+}
+async function eliminarNegocio(id) {
+  if (!confirm('¿Eliminar este negocio con todos sus productos, fotos y pedidos?')) return;
+  try { await api('/admin/negocios/' + id, {method: 'DELETE'}); await renderAdmin(); } catch (e) { mostrar('adminMsg', e.message); }
+}
+
+// negocio: datos generales
+async function renderNegocioPanel(cargarForm) {
+  const n = await api('/mi-negocio'); datosNegocio = n;
+  const h = n.horario, e = estado(n);
+  document.getElementById('tituloNegocio').textContent = n.nombre;
+  document.getElementById('infoNegocio').textContent = `Usuario: ${n.usuario} • WhatsApp: ${n.whatsapp} • ${n.categoria}`;
+  const el = document.getElementById('estadoNegocio'); el.className = 'estado ' + (e.abierto ? 'on' : 'off'); el.innerHTML = `<span class="dot"></span>${esc('Los clientes ven: ' + e.texto)}`;
+  document.getElementById('pausado').checked = h.pausado;
+  document.getElementById('puntoNegocio').innerHTML = n.qr ? '' : '<span class="punto" title="Falta subir tu QR"></span>';
+  document.getElementById('qrActual').innerHTML = n.qr ? `<img class="qr-mini" src="${esc(n.qr)}?t=${Date.now()}" alt="Tu QR de pago">` : '<div class="aviso ambar">Todavía no has subido tu QR. Sin él los clientes no pueden hacer pedidos.</div>';
+  if (cargarForm) {
+    document.getElementById('hSiempre').checked = h.siempre;
+    document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio;
+    document.getElementById('hDias').innerHTML = ORDEN_CHIPS.map(c => `<button type="button" data-d="${c.d}" class="${h.dias.includes(c.d) ? 'on' : ''}" aria-label="${NOMBRES_DIA[c.d]}" onclick="this.classList.toggle('on')">${c.t}</button>`).join('');
+    alternarSiempre();
+  }
+  document.getElementById('listaSecciones').innerHTML = [...new Set(n.productos.map(p => p.seccion).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join('');
+  renderProductos(n); renderPedidos(n.pedidos, true);
+}
+function alternarSiempre() { document.getElementById('bloqueHoras').classList.toggle('hidden', document.getElementById('hSiempre').checked); }
+async function guardarHorario() {
+  const siempre = document.getElementById('hSiempre').checked;
+  const dias = [...document.querySelectorAll('#hDias button.on')].map(b => parseInt(b.dataset.d, 10));
+  try {
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: {siempre, abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias, domicilio: document.getElementById('hDomicilio').value}});
+    await renderNegocioPanel(false); mostrar('horarioMsg', 'Guardado', 'ok');
+  } catch (e) { mostrar('horarioMsg', e.message); }
+}
+async function guardarPausa() {
+  try { await api('/mi-negocio/ajustes', {method: 'PUT', body: {pausado: document.getElementById('pausado').checked}}); await renderNegocioPanel(false); }
+  catch (e) { alert(e.message); await renderNegocioPanel(false); }
+}
+async function subirQR(input) {
+  const f = input.files[0]; if (!f) return; mostrar('qrMsg', 'Subiendo…', 'ok');
+  try {
+    const fd = new FormData(); fd.append('img', await comprimir(f, 1100, 0.92), 'qr.jpg');
+    await api('/mi-negocio/qr', {method: 'POST', form: fd}); await renderNegocioPanel(false); mostrar('qrMsg', 'QR guardado. Pruébalo escaneándolo con otro celular.', 'ok');
+  } catch (e) { mostrar('qrMsg', e.message); }
+  input.value = '';
+}
+async function subirPortada(input) {
+  const f = input.files[0]; if (!f) return; mostrar('portadaMsg', 'Subiendo…', 'ok');
+  try {
+    const fd = new FormData(); fd.append('img', await comprimir(f, 1000, 0.8), 'portada.jpg');
+    await api('/mi-negocio/foto', {method: 'POST', form: fd}); mostrar('portadaMsg', 'Foto de portada actualizada', 'ok');
+  } catch (e) { mostrar('portadaMsg', e.message); }
+  input.value = '';
+}
+
+// pestañas del panel del negocio
+function irTab(cual) {
+  ['pedidos', 'productos', 'negocio'].forEach(t => {
+    document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== cual);
+    const b = document.getElementById('tabBtn' + t.charAt(0).toUpperCase() + t.slice(1));
+    b.classList.toggle('act', t === cual); b.setAttribute('aria-selected', t === cual);
+  });
+  window.scrollTo(0, 0);
+}
+// negocio: pedidos
+const ORDEN_ESTADO = {por_verificar: 0, confirmado: 1, rechazado: 2, entregado: 3};
+function renderPedidos(pedidos, primera) {
+  const pend = pedidos.filter(p => p.estado === 'por_verificar');
+  const ids = new Set(pend.map(p => p.id));
+  if (vistosPorVerificar && [...ids].some(id => !vistosPorVerificar.has(id))) beep();
+  vistosPorVerificar = ids;
+  document.title = pend.length ? `(${pend.length}) Pedidos por verificar · PideDificil` : TITULO_BASE;
+  document.getElementById('badgePedidos').innerHTML = pend.length ? `<span class="badge-n">${pend.length}</span>` : '';
+  document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando que verifiques el pago.</b> Revisa tu app del banco y compara el valor.</div>` : '';
+  const orden = [...pedidos].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || b.id - a.id);
+  document.getElementById('listaPedidos').innerHTML = orden.length ? orden.map(o => {
+    const info = INFO_ESTADO[o.estado] || {txt: o.estado};
+    const tel = String(o.cliente_tel || '').replace(/\D/g, '');
+    return `<div class="pedido ${o.estado === 'por_verificar' ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
+      <div class="lin" style="font-size:12px;color:#888">${fechaCorta(o.creado)}</div>
+      <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
+      <div class="lin">📍 ${esc(o.cliente_dir)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
+      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(o.domicilio)}</span></div></div>
+      <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : 'Total: '}${money(o.total)}</div>
+      ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}. Esperando otra captura del cliente.</div>` : ''}
+      <div class="acc">
+        ${o.tiene_comprobante ? `<button class="pill" onclick="verComprobante(${o.id})">🧾 Ver comprobante</button>` : ''}
+        <a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>
+        ${o.estado === 'por_verificar' ? `<button class="add" onclick="confirmarPago(${o.id}, ${o.total})">✓ Confirmar pago</button><button class="btn-rojo" onclick="rechazarPago(${o.id})">✕ Rechazar</button>` : ''}
+        ${o.estado === 'confirmado' ? `<button class="add" onclick="marcarEntregado(${o.id})">🛵 Marcar entregado</button>` : ''}
+      </div></div>`;
+  }).join('') : '<p style="color:#888">Todavía no hay pedidos. Cuando un cliente pague, aparecerá aquí.</p>';
+}
+async function actualizarPedidos(silencioso) {
+  try { const n = await api('/mi-negocio'); datosNegocio = n; renderPedidos(n.pedidos); }
+  catch (e) { if (!token) { cerrarSesion(); mostrar('loginMsg', 'Tu sesión venció. Entra de nuevo.'); } else if (!silencioso) alert(e.message); }
+}
+async function verComprobante(id) {
+  try {
+    const r = await fetch('/api/mi-negocio/pedidos/' + id + '/comprobante', {headers: {Authorization: 'Bearer ' + token}});
+    if (!r.ok) throw new Error('No se pudo abrir el comprobante');
+    document.getElementById('visorImg').src = URL.createObjectURL(await r.blob());
+    abrirOverlay('ovImagen');
+  } catch (e) { alert(e.message); }
+}
+async function cambiarEstadoPedido(id, estadoNuevo, motivo) {
+  try { await api('/mi-negocio/pedidos/' + id + '/estado', {method: 'POST', body: {estado: estadoNuevo, motivo}}); }
+  catch (e) { alert(e.message); }
+  await actualizarPedidos();
+}
+function confirmarPago(id, total) { if (confirm('¿Ya revisaste en tu app del banco que llegaron ' + money(total) + '?\n\nSolo confirma si el dinero ya está en tu cuenta.')) cambiarEstadoPedido(id, 'confirmado'); }
+function rechazarPago(id) {
+  const m = prompt('¿Por qué rechazas el pago? El cliente verá este mensaje.\nEj: El valor no coincide, faltan $3.000');
+  if (m && m.trim()) cambiarEstadoPedido(id, 'rechazado', m.trim());
+}
+function marcarEntregado(id) { if (confirm('¿Marcar este pedido como entregado?')) cambiarEstadoPedido(id, 'entregado'); }
+
+// negocio: productos
+function renderProductos(n) {
+  const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
+  document.getElementById('listaProductosNegocio').innerHTML = n.productos.length ? grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Menú')}</div>` : '') +
+    g.items.map(p => `<div class="prod-row ${p.agotado ? 'agotado' : ''}"><div class="info nom">${p.img ? `<img class="thumb" src="${esc(p.img)}" alt="" loading="lazy">` : '<div class="thumb vacio">🍽️</div>'}<div style="min-width:0">${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion.length > 70 ? p.descripcion.slice(0, 70) + '…' : p.descripcion)}</span>` : ''}<b style="color:#0E9F6E;display:block">${money(p.precio)}</b></div></div><div class="acciones"><button class="pill ${p.agotado ? 'warn' : 'ok'}" onclick="alternarAgotado(${p.id}, ${!p.agotado})">${p.agotado ? 'Agotado · activar' : 'Disponible'}</button><button class="pill" onclick="editarProducto(${p.id})">Editar</button><button class="del" onclick="eliminarProducto(${p.id})">Eliminar</button></div></div>`).join('')).join('')
+    : '<p style="color:#888">Aún no tienes productos. Agrega el primero arriba.</p>';
+}
+let fotoNueva = null, fotoActual = '', quitarImg = false, editandoId = null;
+function verPrevia() {
+  const caja = document.getElementById('fotoPrev'), src = fotoNueva ? URL.createObjectURL(fotoNueva) : (quitarImg ? '' : fotoActual);
+  if (!src) { caja.style.display = 'none'; return; }
+  document.getElementById('fotoPrevImg').src = src; caja.style.display = 'block';
+}
+async function elegirFoto(input) {
+  const f = input.files[0]; if (!f) return; mostrar('prodMsg', '');
+  try { fotoNueva = await comprimir(f, 800, 0.8); quitarImg = false; verPrevia(); } catch (e) { mostrar('prodMsg', e.message); }
+  input.value = '';
+}
+function quitarFoto() { fotoNueva = null; quitarImg = true; document.getElementById('prodFoto').value = ''; verPrevia(); }
+function contarDesc() { document.getElementById('contDesc').textContent = document.getElementById('prodDesc').value.length + ' / 200'; }
+function limpiarFormProducto() {
+  editandoId = null; fotoNueva = null; fotoActual = ''; quitarImg = false;
+  ['prodNombre','prodPrecio','prodDesc','prodSeccion','prodFoto'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('tituloForm').textContent = '➕ Agregar producto';
+  document.getElementById('btnProducto').textContent = 'Guardar producto';
+  document.getElementById('btnCancelarEdicion').classList.add('hidden');
+  contarDesc(); verPrevia(); mostrar('prodMsg', '');
+}
+function editarProducto(id) {
+  const p = datosNegocio.productos.find(x => x.id === id); if (!p) return;
+  irTab('productos'); limpiarFormProducto(); editandoId = id; fotoActual = p.img || '';
+  document.getElementById('prodNombre').value = p.nombre; document.getElementById('prodPrecio').value = p.precio;
+  document.getElementById('prodDesc').value = p.descripcion || ''; document.getElementById('prodSeccion').value = p.seccion || '';
+  document.getElementById('tituloForm').textContent = '✏️ Editando: ' + p.nombre;
+  document.getElementById('btnProducto').textContent = 'Guardar cambios';
+  document.getElementById('btnCancelarEdicion').classList.remove('hidden');
+  contarDesc(); verPrevia();
+  document.getElementById('formProducto').scrollIntoView({behavior: 'smooth', block: 'start'});
+}
+async function guardarProducto() {
+  const btn = document.getElementById('btnProducto'); btn.disabled = true; mostrar('prodMsg', '');
+  try {
+    const f = new FormData(), editando = editandoId !== null;
+    f.append('nombre', document.getElementById('prodNombre').value); f.append('precio', document.getElementById('prodPrecio').value);
+    f.append('descripcion', document.getElementById('prodDesc').value); f.append('seccion', document.getElementById('prodSeccion').value);
+    if (fotoNueva) f.append('img', fotoNueva, 'foto.jpg'); else if (editando && quitarImg) f.append('quitar_img', '1');
+    await api(editando ? '/productos/' + editandoId : '/productos', {method: editando ? 'PUT' : 'POST', form: f});
+    limpiarFormProducto(); await renderNegocioPanel(false);
+    mostrar('prodMsg', editando ? 'Cambios guardados' : 'Producto guardado', 'ok');
+  } catch (e) { mostrar('prodMsg', e.message); }
+  btn.disabled = false;
+}
+async function alternarAgotado(id, agotado) { try { await api('/productos/' + id + '/agotado', {method: 'POST', body: {agotado}}); await renderNegocioPanel(false); } catch (e) { alert(e.message); } }
+async function eliminarProducto(id) {
+  const p = datosNegocio.productos.find(x => x.id === id);
+  if (!p || !confirm('¿Eliminar ' + p.nombre + '?')) return;
+  try { await api('/productos/' + id, {method: 'DELETE'}); if (editandoId === id) limpiarFormProducto(); await renderNegocioPanel(false); } catch (e) { alert(e.message); }
+}
+
+cargarNegocios(); actualizarCarrito();
+setInterval(() => { if (!negocioActual && document.getElementById('vistaCliente').style.display !== 'none' && !document.querySelector('.overlay.on')) renderNegocios(); }, 60000);
+</script>
+</body>
+</html>

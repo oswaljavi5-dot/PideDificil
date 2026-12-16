@@ -1,0 +1,420 @@
+// PideDificil - servidor (Express + Postgres)
+// Las fotos se guardan dentro de la base de datos, porque el disco de Render (plan gratis) se borra en cada despliegue.
+const express = require('express');
+const multer = require('multer');
+const crypto = require('crypto');
+const path = require('path');
+const { Pool } = require('pg');
+
+const PORT = process.env.PORT || 3000;
+const ADMIN_USER = (process.env.ADMIN_USER || 'admin').toLowerCase();
+const ADMIN_PASS = process.env.ADMIN_PASS || '';
+const DIAS_SESION = 30;
+
+if (!process.env.DATABASE_URL) { console.error('Falta la variable DATABASE_URL'); process.exit(1); }
+const local = /localhost|127\.0\.0\.1|\/tmp|^postgres(ql)?:\/\/[^@]*@[^.]*\//.test(process.env.DATABASE_URL);
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: local || process.env.PGSSL === 'off' ? false : { rejectUnauthorized: false } });
+const q = (text, params) => pool.query(text, params);
+
+// ---------- base de datos ----------
+async function iniciarDB() {
+  await q(`
+    CREATE TABLE IF NOT EXISTS imagenes (
+      id SERIAL PRIMARY KEY, mime TEXT NOT NULL, datos BYTEA NOT NULL,
+      privada BOOLEAN NOT NULL DEFAULT false, creado TIMESTAMPTZ NOT NULL DEFAULT now());
+    CREATE TABLE IF NOT EXISTS negocios (
+      id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, usuario TEXT NOT NULL UNIQUE, clave_hash TEXT NOT NULL,
+      whatsapp TEXT NOT NULL, categoria TEXT NOT NULL, img_id INT, qr_id INT,
+      domicilio INT NOT NULL DEFAULT 0,
+      horario JSONB NOT NULL DEFAULT '{"siempre":false,"abre":"10:00","cierra":"22:00","dias":[0,1,2,3,4,5,6],"pausado":false}',
+      creado TIMESTAMPTZ NOT NULL DEFAULT now());
+    CREATE TABLE IF NOT EXISTS productos (
+      id SERIAL PRIMARY KEY, negocio_id INT NOT NULL REFERENCES negocios(id) ON DELETE CASCADE,
+      nombre TEXT NOT NULL, precio INT NOT NULL, descripcion TEXT NOT NULL DEFAULT '', seccion TEXT NOT NULL DEFAULT '',
+      img_id INT, agotado BOOLEAN NOT NULL DEFAULT false, creado TIMESTAMPTZ NOT NULL DEFAULT now());
+    CREATE TABLE IF NOT EXISTS pedidos (
+      id SERIAL PRIMARY KEY, codigo TEXT NOT NULL UNIQUE, negocio_id INT NOT NULL REFERENCES negocios(id) ON DELETE CASCADE,
+      cliente_nombre TEXT NOT NULL, cliente_tel TEXT NOT NULL, cliente_dir TEXT NOT NULL, notas TEXT NOT NULL DEFAULT '',
+      items JSONB NOT NULL, domicilio INT NOT NULL, total INT NOT NULL,
+      estado TEXT NOT NULL DEFAULT 'por_verificar', motivo TEXT, comprobante_id INT,
+      creado TIMESTAMPTZ NOT NULL DEFAULT now(), actualizado TIMESTAMPTZ NOT NULL DEFAULT now());
+    CREATE INDEX IF NOT EXISTS pedidos_negocio ON pedidos(negocio_id, creado DESC);
+    CREATE TABLE IF NOT EXISTS sesiones (
+      token TEXT PRIMARY KEY, tipo TEXT NOT NULL, negocio_id INT REFERENCES negocios(id) ON DELETE CASCADE,
+      creado TIMESTAMPTZ NOT NULL DEFAULT now());
+  `);
+  await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
+}
+
+// ---------- utilidades ----------
+class ErrorApp extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
+const err = (msg, status) => { throw new ErrorApp(msg, status); };
+const texto = (v, max) => String(v ?? '').trim().slice(0, max);
+const entero = v => { const n = parseInt(String(v ?? '').replace(/[^\d-]/g, ''), 10); return Number.isFinite(n) ? n : NaN; };
+
+function hashClave(clave) {
+  const sal = crypto.randomBytes(16).toString('hex');
+  return sal + ':' + crypto.scryptSync(clave, sal, 64).toString('hex');
+}
+function claveValida(clave, guardada) {
+  const [sal, h] = String(guardada).split(':');
+  if (!sal || !h) return false;
+  const a = Buffer.from(h, 'hex'), b = crypto.scryptSync(String(clave), sal, 64);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function igualSeguro(a, b) {
+  const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+// WhatsApp en formato internacional para wa.me (Colombia +57 por defecto)
+function normalizarWhats(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.length === 10 && d.startsWith('3')) d = '57' + d;
+  return d;
+}
+const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const nuevoCodigo = () => Array.from(crypto.randomBytes(6), b => ALFABETO[b % ALFABETO.length]).join('');
+const urlImg = id => id ? '/img/' + id : null;
+
+async function guardarImagen(file, privada = false, cliente = q) {
+  if (!file) return null;
+  if (!/^image\//.test(file.mimetype)) err('El archivo debe ser una imagen');
+  const r = await cliente(`INSERT INTO imagenes (mime, datos, privada) VALUES ($1,$2,$3) RETURNING id`, [file.mimetype, file.buffer, privada]);
+  return r.rows[0].id;
+}
+const borrarImagen = id => id ? q('DELETE FROM imagenes WHERE id=$1', [id]) : null;
+
+// ---------- horario (igual que en la página, hora de Colombia) ----------
+const HORARIO_DEFECTO = { siempre: false, abre: '10:00', cierra: '22:00', dias: [0, 1, 2, 3, 4, 5, 6], pausado: false };
+function ahora() {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Bogota', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+  const g = t => p.find(x => x.type === t).value;
+  return { dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday')), min: parseInt(g('hour'), 10) * 60 + parseInt(g('minute'), 10) };
+}
+const aMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+function estaAbierto(horario) {
+  const h = Object.assign({}, HORARIO_DEFECTO, horario || {});
+  if (h.pausado) return false;
+  if (h.siempre) return true;
+  if (!h.dias.length) return false;
+  const { dow, min } = ahora(), a = aMin(h.abre), c = aMin(h.cierra);
+  return a < c ? h.dias.includes(dow) && min >= a && min < c
+    : (h.dias.includes(dow) && min >= a) || (h.dias.includes((dow + 6) % 7) && min < c);
+}
+
+// ---------- app ----------
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '100kb' }));
+const subir = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024, files: 1 } });
+const conArchivo = campo => (req, res, next) => subir.single(campo)(req, res, e => {
+  if (e) return res.status(400).json({ error: e.code === 'LIMIT_FILE_SIZE' ? 'La imagen es muy pesada (máximo 6 MB)' : 'No se pudo recibir el archivo' });
+  next();
+});
+const h = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// sesión
+async function leerSesion(req) {
+  const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+  if (!m) return null;
+  const r = await q(`SELECT tipo, negocio_id FROM sesiones WHERE token=$1 AND creado > now() - interval '${DIAS_SESION} days'`, [m[1]]);
+  return r.rows[0] || null;
+}
+const soloAdmin = h(async (req, res, next) => {
+  const s = await leerSesion(req);
+  if (!s || s.tipo !== 'admin') err('Tu sesión venció. Entra de nuevo.', 401);
+  next();
+});
+const soloNegocio = h(async (req, res, next) => {
+  const s = await leerSesion(req);
+  if (!s || s.tipo !== 'negocio' || !s.negocio_id) err('Tu sesión venció. Entra de nuevo.', 401);
+  req.negocioId = s.negocio_id; next();
+});
+
+// límite simple de intentos (login y pedidos)
+const intentos = new Map();
+function limitar(clave, max, ventanaMs) {
+  const t = Date.now(), lista = (intentos.get(clave) || []).filter(x => t - x < ventanaMs);
+  if (lista.length >= max) err('Demasiados intentos. Espera unos minutos y vuelve a intentar.', 429);
+  lista.push(t); intentos.set(clave, lista);
+}
+setInterval(() => { const t = Date.now(); for (const [k, v] of intentos) if (!v.some(x => t - x < 3600e3)) intentos.delete(k); }, 600e3).unref();
+
+app.get('/api/salud', h(async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); }));
+
+// ---------- público ----------
+const productoPublico = p => ({ id: p.id, nombre: p.nombre, precio: p.precio, descripcion: p.descripcion, seccion: p.seccion, img: urlImg(p.img_id), agotado: p.agotado });
+
+app.get('/api/negocios', h(async (req, res) => {
+  const [ns, ps] = await Promise.all([
+    q('SELECT * FROM negocios ORDER BY nombre'),
+    q('SELECT * FROM productos ORDER BY seccion, id')
+  ]);
+  res.json(ns.rows.map(n => ({
+    id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio,
+    horario: n.horario, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
+    productos: ps.rows.filter(p => p.negocio_id === n.id).map(productoPublico)
+  })));
+}));
+
+app.get('/img/:id', h(async (req, res) => {
+  const id = entero(req.params.id);
+  const r = Number.isFinite(id) ? await q('SELECT mime, datos FROM imagenes WHERE id=$1 AND privada=false', [id]) : { rows: [] };
+  if (!r.rows[0]) return res.status(404).send('No encontrada');
+  res.set('Content-Type', r.rows[0].mime).set('Cache-Control', 'public, max-age=31536000, immutable').send(r.rows[0].datos);
+}));
+
+app.post('/api/login', h(async (req, res) => {
+  limitar('login:' + req.ip, 20, 10 * 60e3);
+  const usuario = texto(req.body.usuario, 60).toLowerCase(), clave = String(req.body.clave || '');
+  if (!usuario || !clave) err('Escribe tu usuario y tu clave');
+  let tipo = null, negocioId = null;
+  if (usuario === ADMIN_USER) {
+    if (!ADMIN_PASS) err('El administrador aún no tiene clave. Configura ADMIN_PASS en Render.');
+    if (igualSeguro(clave, ADMIN_PASS)) tipo = 'admin';
+  } else {
+    const r = await q('SELECT id, clave_hash FROM negocios WHERE usuario=$1', [usuario]);
+    if (r.rows[0] && claveValida(clave, r.rows[0].clave_hash)) { tipo = 'negocio'; negocioId = r.rows[0].id; }
+  }
+  if (!tipo) err('Usuario o clave incorrectos', 401);
+  const token = crypto.randomBytes(32).toString('hex');
+  await q('INSERT INTO sesiones (token, tipo, negocio_id) VALUES ($1,$2,$3)', [token, tipo, negocioId]);
+  res.json({ token, tipo });
+}));
+
+// ---------- pedidos (cliente) ----------
+app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
+  limitar('pedido:' + req.ip, 60, 60 * 60e3);
+  const negocioId = entero(req.body.negocio_id);
+  const nombre = texto(req.body.nombre, 60), tel = texto(req.body.telefono, 20), dir = texto(req.body.direccion, 160), notas = texto(req.body.notas, 200);
+  if (nombre.length < 2) err('Escribe tu nombre');
+  if (tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
+  if (dir.length < 5) err('Escribe tu dirección o barrio');
+  if (!req.file) err('Sube la captura de pantalla de tu pago');
+  let pedidos;
+  try { pedidos = JSON.parse(req.body.items || '[]'); } catch { err('El pedido llegó dañado. Intenta de nuevo.'); }
+  if (!Array.isArray(pedidos) || !pedidos.length || pedidos.length > 50) err('Tu carrito está vacío');
+
+  const nr = await q('SELECT * FROM negocios WHERE id=$1', [negocioId]);
+  const n = nr.rows[0];
+  if (!n) err('Ese negocio ya no está disponible', 404);
+  if (!n.qr_id) err('Este negocio aún no configuró su QR de pago');
+  if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
+
+  const pr = await q('SELECT * FROM productos WHERE negocio_id=$1', [n.id]);
+  const items = [];
+  for (const it of pedidos) {
+    const p = pr.rows.find(x => x.id === entero(it.id)), cant = entero(it.cantidad);
+    if (!p || p.agotado) err('Uno de los productos se agotó o ya no está. Revisa tu pedido.');
+    if (!(cant >= 1 && cant <= 99)) err('Cantidad no válida');
+    const previo = items.find(x => x.id === p.id);
+    if (previo) previo.cantidad += cant; else items.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
+  }
+  const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + n.domicilio;
+  if (entero(req.body.total_esperado) !== total) err('Los precios cambiaron mientras pedías. El total ahora es $' + total.toLocaleString('es-CO') + '. Vuelve a abrir el pedido para revisarlo.');
+
+  const cli = await pool.connect();
+  try {
+    await cli.query('BEGIN');
+    const compId = await guardarImagen(req.file, true, (t, p) => cli.query(t, p));
+    let codigo;
+    for (let i = 0; i < 6; i++) {
+      codigo = nuevoCodigo();
+      const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
+      if (!ex.rows.length) break;
+    }
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), n.domicilio, total, compId]);
+    await cli.query('COMMIT');
+    res.json({ codigo });
+  } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { cli.release(); }
+}));
+
+app.get('/api/pedidos/:codigo', h(async (req, res) => {
+  limitar('seguir:' + req.ip, 3000, 60 * 60e3);
+  const codigo = texto(req.params.codigo, 10).toUpperCase();
+  const r = await q(`SELECT p.*, n.nombre AS negocio, n.whatsapp FROM pedidos p JOIN negocios n ON n.id=p.negocio_id WHERE p.codigo=$1`, [codigo]);
+  const p = r.rows[0];
+  if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
+  res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
+    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, total: p.total, motivo: p.motivo });
+}));
+
+app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async (req, res) => {
+  limitar('recomp:' + req.ip, 20, 60 * 60e3);
+  const codigo = texto(req.params.codigo, 10).toUpperCase();
+  if (!req.file) err('Sube la captura de tu pago');
+  const r = await q('SELECT id, estado, comprobante_id FROM pedidos WHERE codigo=$1', [codigo]);
+  const p = r.rows[0];
+  if (!p) err('No encontramos ese pedido', 404);
+  if (p.estado !== 'rechazado') err('Este pedido no está esperando otro comprobante');
+  const nuevo = await guardarImagen(req.file, true);
+  await q(`UPDATE pedidos SET comprobante_id=$1, estado='por_verificar', motivo=NULL, actualizado=now() WHERE id=$2`, [nuevo, p.id]);
+  await borrarImagen(p.comprobante_id);
+  res.json({ ok: true });
+}));
+
+// ---------- admin ----------
+app.get('/api/admin/negocios', soloAdmin, h(async (req, res) => {
+  const r = await q(`SELECT n.id, n.nombre, n.usuario, n.categoria, (n.qr_id IS NOT NULL) AS tiene_qr,
+      (SELECT count(*)::int FROM productos p WHERE p.negocio_id=n.id) AS productos,
+      (SELECT count(*)::int FROM pedidos o WHERE o.negocio_id=n.id) AS pedidos
+    FROM negocios n ORDER BY n.nombre`);
+  res.json(r.rows);
+}));
+
+app.post('/api/admin/negocios', soloAdmin, conArchivo('img'), h(async (req, res) => {
+  const nombre = texto(req.body.nombre, 80), usuario = texto(req.body.usuario, 40).toLowerCase(), clave = String(req.body.clave || '');
+  const whatsapp = normalizarWhats(req.body.whatsapp), categoria = texto(req.body.categoria, 40);
+  if (nombre.length < 2) err('Escribe el nombre del negocio');
+  if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) err('El usuario debe tener mínimo 3 letras o números, sin espacios');
+  if (usuario === ADMIN_USER) err('Ese usuario está reservado');
+  if (clave.length < 6) err('La clave debe tener mínimo 6 caracteres');
+  if (whatsapp.length < 10) err('Escribe un WhatsApp válido');
+  if (!categoria) err('Escribe la categoría');
+  const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1', [usuario]);
+  if (ex.rows.length) err('Ya existe un negocio con ese usuario');
+  const imgId = await guardarImagen(req.file);
+  const r = await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId]);
+  res.json({ id: r.rows[0].id });
+}));
+
+app.delete('/api/admin/negocios/:id', soloAdmin, h(async (req, res) => {
+  const id = entero(req.params.id);
+  const imgs = await q(`SELECT img_id AS i FROM negocios WHERE id=$1 UNION ALL SELECT qr_id FROM negocios WHERE id=$1
+    UNION ALL SELECT img_id FROM productos WHERE negocio_id=$1 UNION ALL SELECT comprobante_id FROM pedidos WHERE negocio_id=$1`, [id]);
+  const r = await q('DELETE FROM negocios WHERE id=$1', [id]);
+  if (!r.rowCount) err('Ese negocio no existe', 404);
+  const ids = imgs.rows.map(x => x.i).filter(Boolean);
+  if (ids.length) await q('DELETE FROM imagenes WHERE id = ANY($1::int[])', [ids]);
+  res.json({ ok: true });
+}));
+
+// ---------- panel del negocio ----------
+app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
+  const [nr, pr, or] = await Promise.all([
+    q('SELECT * FROM negocios WHERE id=$1', [req.negocioId]),
+    q('SELECT * FROM productos WHERE negocio_id=$1 ORDER BY seccion, id', [req.negocioId]),
+    q(`SELECT * FROM pedidos WHERE negocio_id=$1 AND (estado IN ('por_verificar','confirmado','rechazado') OR creado > now() - interval '7 days')
+       ORDER BY id DESC LIMIT 150`, [req.negocioId])
+  ]);
+  const n = nr.rows[0];
+  if (!n) err('Tu negocio ya no existe', 401);
+  res.json({
+    id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria,
+    horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
+    productos: pr.rows.map(productoPublico),
+    pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
+      cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id }))
+  });
+}));
+
+app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
+  const b = req.body || {};
+  const r = await q('SELECT horario, domicilio FROM negocios WHERE id=$1', [req.negocioId]);
+  const hor = Object.assign({}, HORARIO_DEFECTO, r.rows[0].horario);
+  let domicilio = r.rows[0].domicilio;
+  const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if ('pausado' in b) hor.pausado = !!b.pausado;
+  if ('siempre' in b) hor.siempre = !!b.siempre;
+  if (b.abre !== undefined) { if (!hora.test(b.abre)) err('Hora de apertura no válida'); hor.abre = b.abre; }
+  if (b.cierra !== undefined) { if (!hora.test(b.cierra)) err('Hora de cierre no válida'); hor.cierra = b.cierra; }
+  if (b.dias !== undefined) {
+    if (!Array.isArray(b.dias)) err('Días no válidos');
+    hor.dias = [...new Set(b.dias.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+  }
+  if (!hor.siempre && hor.abre === hor.cierra) err('La hora de apertura y de cierre no pueden ser iguales');
+  if (b.domicilio !== undefined) {
+    const d = entero(b.domicilio);
+    if (String(b.domicilio).trim() === '') domicilio = 0;
+    else if (!(d >= 0 && d <= 200000)) err('Valor de domicilio no válido');
+    else domicilio = d;
+  }
+  await q('UPDATE negocios SET horario=$1, domicilio=$2 WHERE id=$3', [JSON.stringify(hor), domicilio, req.negocioId]);
+  res.json({ ok: true });
+}));
+
+async function cambiarImagenNegocio(req, res, columna) {
+  if (!req.file) err('Elige una imagen');
+  const nuevo = await guardarImagen(req.file);
+  const r = await q(`UPDATE negocios n SET ${columna}=$1 FROM negocios v WHERE n.id=v.id AND n.id=$2 RETURNING v.${columna} AS viejo`, [nuevo, req.negocioId]);
+  await borrarImagen(r.rows[0] && r.rows[0].viejo);
+  res.json({ ok: true, url: urlImg(nuevo) });
+}
+app.post('/api/mi-negocio/qr', soloNegocio, conArchivo('img'), h((req, res) => cambiarImagenNegocio(req, res, 'qr_id')));
+app.post('/api/mi-negocio/foto', soloNegocio, conArchivo('img'), h((req, res) => cambiarImagenNegocio(req, res, 'img_id')));
+
+app.get('/api/mi-negocio/pedidos/:id/comprobante', soloNegocio, h(async (req, res) => {
+  const r = await q(`SELECT i.mime, i.datos FROM pedidos p JOIN imagenes i ON i.id=p.comprobante_id WHERE p.id=$1 AND p.negocio_id=$2`, [entero(req.params.id), req.negocioId]);
+  if (!r.rows[0]) err('No se encontró el comprobante', 404);
+  res.set('Content-Type', r.rows[0].mime).set('Cache-Control', 'private, no-store').send(r.rows[0].datos);
+}));
+
+const TRANSICIONES = { por_verificar: ['confirmado', 'rechazado'], confirmado: ['entregado'], rechazado: [], entregado: [] };
+app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) => {
+  const nuevo = String(req.body.estado || ''), motivo = texto(req.body.motivo, 200);
+  const r = await q('SELECT estado FROM pedidos WHERE id=$1 AND negocio_id=$2', [entero(req.params.id), req.negocioId]);
+  if (!r.rows[0]) err('Ese pedido no existe', 404);
+  if (!(TRANSICIONES[r.rows[0].estado] || []).includes(nuevo)) err('Este pedido ya cambió de estado. Actualiza la lista.');
+  if (nuevo === 'rechazado' && !motivo) err('Escribe el motivo del rechazo');
+  await q('UPDATE pedidos SET estado=$1, motivo=$2, actualizado=now() WHERE id=$3', [nuevo, nuevo === 'rechazado' ? motivo : null, entero(req.params.id)]);
+  res.json({ ok: true });
+}));
+
+// productos
+function datosProducto(body) {
+  const nombre = texto(body.nombre, 80), precio = entero(body.precio);
+  if (nombre.length < 2) err('Escribe el nombre del producto');
+  if (!(precio > 0 && precio <= 10000000)) err('Escribe un precio válido');
+  return { nombre, precio, descripcion: texto(body.descripcion, 200), seccion: texto(body.seccion, 40) };
+}
+app.post('/api/productos', soloNegocio, conArchivo('img'), h(async (req, res) => {
+  const d = datosProducto(req.body);
+  const imgId = await guardarImagen(req.file);
+  const r = await q(`INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [req.negocioId, d.nombre, d.precio, d.descripcion, d.seccion, imgId]);
+  res.json({ id: r.rows[0].id });
+}));
+app.put('/api/productos/:id', soloNegocio, conArchivo('img'), h(async (req, res) => {
+  const id = entero(req.params.id), d = datosProducto(req.body);
+  const r = await q('SELECT img_id FROM productos WHERE id=$1 AND negocio_id=$2', [id, req.negocioId]);
+  if (!r.rows[0]) err('Ese producto no existe', 404);
+  let imgId = r.rows[0].img_id;
+  const viejo = imgId;
+  if (req.file) imgId = await guardarImagen(req.file);
+  else if (req.body.quitar_img === '1') imgId = null;
+  await q('UPDATE productos SET nombre=$1, precio=$2, descripcion=$3, seccion=$4, img_id=$5 WHERE id=$6',
+    [d.nombre, d.precio, d.descripcion, d.seccion, imgId, id]);
+  if (viejo && viejo !== imgId) await borrarImagen(viejo);
+  res.json({ ok: true });
+}));
+app.post('/api/productos/:id/agotado', soloNegocio, h(async (req, res) => {
+  const r = await q('UPDATE productos SET agotado=$1 WHERE id=$2 AND negocio_id=$3', [!!req.body.agotado, entero(req.params.id), req.negocioId]);
+  if (!r.rowCount) err('Ese producto no existe', 404);
+  res.json({ ok: true });
+}));
+app.delete('/api/productos/:id', soloNegocio, h(async (req, res) => {
+  const r = await q('DELETE FROM productos WHERE id=$1 AND negocio_id=$2 RETURNING img_id', [entero(req.params.id), req.negocioId]);
+  if (!r.rows[0]) err('Ese producto no existe', 404);
+  await borrarImagen(r.rows[0].img_id);
+  res.json({ ok: true });
+}));
+
+// ---------- página y errores ----------
+app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+// Solo se entrega index.html (nunca server.js ni otros archivos del repo)
+app.use((req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
+app.use((e, req, res, next) => {
+  if (e instanceof ErrorApp) return res.status(e.status).json({ error: e.message });
+  if (e.type === 'entity.parse.failed') return res.status(400).json({ error: 'Datos no válidos' });
+  console.error(e);
+  res.status(500).json({ error: 'Algo salió mal en el servidor. Intenta de nuevo.' });
+});
+
+iniciarDB()
+  .then(() => app.listen(PORT, () => console.log('PideDificil escuchando en el puerto ' + PORT + (ADMIN_PASS ? '' : ' (OJO: falta ADMIN_PASS)'))))
+  .catch(e => { console.error('No se pudo iniciar la base de datos:', e); process.exit(1); });
