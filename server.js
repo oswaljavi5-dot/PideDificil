@@ -22,6 +22,15 @@ function distanciaKm(lat1, lng1, lat2, lng2) {
   const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(a));
 }
+// Domicilio por distancia: valor base + valor por km. La distancia en línea recta se multiplica por 1,3
+// para acercarla a lo que se recorre por las calles. Se redondea hacia arriba a múltiplos de $500.
+// (La página usa exactamente la misma fórmula para mostrar el precio antes de pedir.)
+const FACTOR_CALLES = 1.3;
+function calcularDomicilio(n, lat, lng) {
+  if (!n.por_km || n.lat == null || n.lng == null || lat == null || lng == null) return { valor: n.domicilio, km: null };
+  const km = Math.round(distanciaKm(n.lat, n.lng, lat, lng) * FACTOR_CALLES * 10) / 10;
+  return { valor: Math.ceil((n.domicilio + n.por_km * km) / 500) * 500, km };
+}
 
 if (!process.env.DATABASE_URL) { console.error('Falta la variable DATABASE_URL'); process.exit(1); }
 const local = /localhost|127\.0\.0\.1|\/tmp|^postgres(ql)?:\/\/[^@]*@[^.]*\//.test(process.env.DATABASE_URL);
@@ -58,7 +67,11 @@ async function iniciarDB() {
   await q(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS metodo_pago TEXT NOT NULL DEFAULT 'transferencia';
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS paga_con INT;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_lat DOUBLE PRECISION;
-           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_lng DOUBLE PRECISION;`);
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_lng DOUBLE PRECISION;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS distancia_km REAL;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS por_km INT NOT NULL DEFAULT 0;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;`);
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
 
@@ -170,6 +183,7 @@ app.get('/api/negocios', h(async (req, res) => {
   ]);
   res.json(ns.rows.map(n => ({
     id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio,
+    por_km: n.lat != null ? n.por_km : 0, lat: n.lat, lng: n.lng,
     horario: n.horario, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: ps.rows.filter(p => p.negocio_id === n.id).map(productoPublico)
   })));
@@ -233,7 +247,8 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
     const previo = items.find(x => x.id === p.id);
     if (previo) previo.cantidad += cant; else items.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
   }
-  const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + n.domicilio;
+  const dom = calcularDomicilio(n, lat, lng);
+  const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
   let pagaCon = null;
   if (metodo === 'efectivo' && String(req.body.paga_con || '').trim()) {
     pagaCon = entero(req.body.paga_con);
@@ -251,9 +266,9 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), n.domicilio, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng]);
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km]);
     await cli.query('COMMIT');
     res.json({ codigo });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
@@ -267,7 +282,7 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
   const p = r.rows[0];
   if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
-    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con });
+    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con });
 }));
 
 app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async (req, res) => {
@@ -333,19 +348,19 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
   if (!n) err('Tu negocio ya no existe', 401);
   res.json({
     id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria,
-    horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
+    horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, por_km: n.por_km, lat: n.lat, lng: n.lng, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, lat: o.cliente_lat, lng: o.cliente_lng }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km }))
   });
 }));
 
 app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
   const b = req.body || {};
-  const r = await q('SELECT horario, domicilio FROM negocios WHERE id=$1', [req.negocioId]);
+  const r = await q('SELECT horario, domicilio, por_km, lat, lng FROM negocios WHERE id=$1', [req.negocioId]);
   const hor = Object.assign({}, HORARIO_DEFECTO, r.rows[0].horario);
-  let domicilio = r.rows[0].domicilio;
+  let { domicilio, por_km: porKm, lat, lng } = r.rows[0];
   const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
   if ('pausado' in b) hor.pausado = !!b.pausado;
   if ('siempre' in b) hor.siempre = !!b.siempre;
@@ -362,7 +377,22 @@ app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
     else if (!(d >= 0 && d <= 200000)) err('Valor de domicilio no válido');
     else domicilio = d;
   }
-  await q('UPDATE negocios SET horario=$1, domicilio=$2 WHERE id=$3', [JSON.stringify(hor), domicilio, req.negocioId]);
+  if (b.por_km !== undefined) {
+    const k = entero(b.por_km);
+    if (String(b.por_km).trim() === '') porKm = 0;
+    else if (!(k >= 0 && k <= 50000)) err('Valor por kilómetro no válido');
+    else porKm = k;
+  }
+  if (b.lat !== undefined || b.lng !== undefined) {
+    if (b.lat === null) { lat = null; lng = null; }
+    else {
+      const la = parseFloat(b.lat), lo = parseFloat(b.lng);
+      if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) err('Ubicación no válida');
+      if (distanciaKm(la, lo, ZONA.lat, ZONA.lng) > ZONA.radioKm + 2) err('Esa ubicación está fuera de ' + ZONA.nombre + '. Guárdala estando en el negocio.');
+      lat = la; lng = lo;
+    }
+  }
+  await q('UPDATE negocios SET horario=$1, domicilio=$2, por_km=$3, lat=$4, lng=$5 WHERE id=$6', [JSON.stringify(hor), domicilio, porKm, lat, lng, req.negocioId]);
   res.json({ ok: true });
 }));
 

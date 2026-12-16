@@ -236,7 +236,12 @@
       <label class="check"><input type="checkbox" id="hSiempre" onchange="alternarSiempre()"> Atiendo las 24 horas</label>
       <div id="bloqueHoras"><div class="fila"><div><label>Abre</label><input type="time" id="hAbre"></div><div><label>Cierra</label><input type="time" id="hCierra"></div></div></div>
       <label>Días que atiendo</label><div class="dias" id="hDias"></div>
-      <label>Valor del domicilio (se suma al pedido)</label><input id="hDomicilio" type="number" inputmode="numeric" placeholder="Ej: 3000">
+      <label>Domicilio base (lo mínimo que cobras)</label><input id="hDomicilio" type="number" inputmode="numeric" placeholder="Ej: 3000" oninput="ejemploDomicilio()">
+      <label>Valor por kilómetro (déjalo en 0 si cobras siempre lo mismo)</label><input id="hPorKm" type="number" inputmode="numeric" placeholder="Ej: 1000" oninput="ejemploDomicilio()">
+      <label>Ubicación del negocio (desde aquí se mide la distancia)</label>
+      <div id="ubicNegocio" style="font-size:13px;margin:6px 0"></div>
+      <button type="button" class="btn-gris" style="margin-top:0" onclick="guardarUbicacionNegocio()">📍 Usar mi ubicación actual (estando en el negocio)</button>
+      <div id="ejemploDom" class="aviso verde hidden" style="font-size:13px"></div>
       <div id="horarioMsg" class="msg"></div>
       <button class="btn-naranja" onclick="guardarHorario()">Guardar horario y domicilio</button></div>
 
@@ -377,7 +382,7 @@ function renderNegocios() {
     .filter(n => (categoriaActual === 'Todo' || n.categoria === categoriaActual) && (!textoBusqueda || n.nombre.toLowerCase().includes(textoBusqueda)))
     .map(n => ({n, e: estado(n)})).sort((a, b) => b.e.abierto - a.e.abierto);
   document.getElementById('listaNegocios').innerHTML = lista.length
-    ? lista.map(({n, e}) => `<div class="negocio ${e.abierto ? '' : 'cerrado'}" onclick="abrirNegocio('${esc(n.id)}')">${portada(n)}<div class="negocio-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p>Domicilio ${money(n.domicilio)}</p><span class="badge">${esc(n.categoria.toUpperCase())}</span></div></div>`).join('')
+    ? lista.map(({n, e}) => `<div class="negocio ${e.abierto ? '' : 'cerrado'}" onclick="abrirNegocio('${esc(n.id)}')">${portada(n)}<div class="negocio-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p>${textoDomicilio(n)}</p><span class="badge">${esc(n.categoria.toUpperCase())}</span></div></div>`).join('')
     : `<p class="vacio">${negocios.length ? 'No hay negocios con ese filtro' : 'Aún no hay negocios registrados. ¿Tienes un negocio? Toca "Soy Negocio / Admin" arriba.'}</p>`;
 }
 function agruparSecciones(productos) {
@@ -396,7 +401,7 @@ function abrirNegocio(id) {
       const bloqueado = !e.abierto || p.agotado;
       return `<div class="item ${p.agotado ? 'agotado' : ''}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
     }).join('')).join('');
-  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">Domicilio ${money(n.domicilio)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
+  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">${textoDomicilio(n)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
 }
 function volver() { document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
@@ -431,7 +436,7 @@ function actualizarCarrito() {
     ? items.map(i => `• ${i.cant > 1 ? i.cant + '× ' : ''}${esc(i.nombre)} - ${money(i.precio * i.cant)}<button class="menos" aria-label="Quitar uno" onclick="quitar(${i.id})">−</button>`).join('<br>')
     : 'Aún no has agregado nada.';
   document.getElementById('negocioCarrito').textContent = n ? ' - ' + n.nombre : '';
-  document.getElementById('total').textContent = n && items.length ? `Productos ${money(subtotalCarrito())} + domicilio ${money(n.domicilio)} = ${money(subtotalCarrito() + n.domicilio)}` : 'Total: $0';
+  document.getElementById('total').textContent = n && items.length ? (porDistancia(n) ? `Productos ${money(subtotalCarrito())} + domicilio según distancia (desde ${money(n.domicilio)})` : `Productos ${money(subtotalCarrito())} + domicilio ${money(n.domicilio)} = ${money(subtotalCarrito() + n.domicilio)}`) : 'Total: $0';
   document.getElementById('btnPedir').disabled = !items.length || !n;
 }
 
@@ -476,6 +481,17 @@ async function verificarUbicacion() {
   return true;
 }
 
+// Domicilio por distancia (misma fórmula que el servidor)
+const FACTOR_CALLES = 1.3;
+const porDistancia = n => !!(n.por_km && n.lat != null && n.lng != null);
+function calcularDomicilio(n, lat, lng) {
+  if (!porDistancia(n) || lat == null || lng == null) return {valor: n.domicilio, km: null};
+  const km = Math.round(distanciaKm(n.lat, n.lng, lat, lng) * FACTOR_CALLES * 10) / 10;
+  return {valor: Math.ceil((n.domicilio + n.por_km * km) / 500) * 500, km};
+}
+const textoDomicilio = n => porDistancia(n) ? `Domicilio desde ${money(n.domicilio)} según distancia` : `Domicilio ${money(n.domicilio)}`;
+const kmTexto = km => km == null ? '' : ` (${String(km).replace('.', ',')} km)`;
+
 // ---------- pago con QR ----------
 let comprobanteBlob = null, pidiendo = false, metodoPago = null, totalCheckout = 0;
 async function pedir() {
@@ -496,11 +512,12 @@ async function pedir() {
   if (!(await verificarUbicacion())) return;
   comprobanteBlob = null;
   const c = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
-  const sub = subtotalCarrito(), total = sub + n.domicilio;
+  const dom = calcularDomicilio(n, ubicacion.lat, ubicacion.lng);
+  const sub = subtotalCarrito(), total = sub + dom.valor;
   document.getElementById('checkoutCuerpo').innerHTML = `
     <h2>Confirma tu pedido</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
     <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
-      <div class="l" style="color:#555"><span>Domicilio</span><span>${money(n.domicilio)}</span></div>
+      <div class="l" style="color:#555"><span>Domicilio${kmTexto(dom.km)}</span><span>${money(dom.valor)}</span></div>
       <div class="l t"><span>Total a pagar</span><span>${money(total)}</span></div></div>
     <label>Tu nombre</label><input id="cNombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej: Carlos Pérez">
     <label>Tu celular</label><input id="cTel" inputmode="tel" maxlength="20" value="${esc(c.tel || '')}" placeholder="Ej: 3001234567">
@@ -635,7 +652,7 @@ async function consultarPedido(silencioso) {
     el.innerHTML = `<div class="pedido"><div class="cab"><b>${esc(p.negocio)}</b><span class="pill-estado pe-${esc(p.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
       <div class="lin">${lineaPago(p)}</div>
-      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
+      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
       <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
       ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
       <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
@@ -783,19 +800,43 @@ async function renderNegocioPanel(cargarForm) {
   document.getElementById('qrActual').innerHTML = n.qr ? `<img class="qr-mini" src="${esc(n.qr)}?t=${Date.now()}" alt="Tu QR de pago">` : '<div class="aviso ambar">Todavía no has subido tu QR. Sin él tus clientes solo pueden pagar en efectivo.</div>';
   if (cargarForm) {
     document.getElementById('hSiempre').checked = h.siempre;
-    document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio;
+    document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio; document.getElementById('hPorKm').value = n.por_km || 0;
     document.getElementById('hDias').innerHTML = ORDEN_CHIPS.map(c => `<button type="button" data-d="${c.d}" class="${h.dias.includes(c.d) ? 'on' : ''}" aria-label="${NOMBRES_DIA[c.d]}" onclick="this.classList.toggle('on')">${c.t}</button>`).join('');
     alternarSiempre();
   }
   document.getElementById('listaSecciones').innerHTML = [...new Set(n.productos.map(p => p.seccion).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join('');
+  document.getElementById('ubicNegocio').innerHTML = n.lat != null
+    ? `✅ Guardada · <a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">ver en el mapa</a>`
+    : '<span style="color:#B45309">⚠️ Sin ubicación. Mientras no la guardes, se cobra siempre el domicilio base.</span>';
+  ejemploDomicilio();
   renderProductos(n); renderPedidos(n.pedidos, true);
+}
+function ejemploDomicilio() {
+  const base = parseInt(document.getElementById('hDomicilio').value, 10) || 0, km = parseInt(document.getElementById('hPorKm').value, 10) || 0;
+  const el = document.getElementById('ejemploDom');
+  if (!km) { el.classList.add('hidden'); return; }
+  const ej = d => money(Math.ceil((base + km * d) / 500) * 500);
+  el.innerHTML = `Así quedaría: a 1 km cobras <b>${ej(1)}</b>, a 2 km <b>${ej(2)}</b>, a 3 km <b>${ej(3)}</b>.` +
+    (datosNegocio && datosNegocio.lat == null ? '<br><b>Falta guardar la ubicación del negocio.</b>' : '');
+  el.classList.remove('hidden');
+}
+async function guardarUbicacionNegocio() {
+  if (!navigator.geolocation) return mostrar('horarioMsg', 'Tu navegador no permite usar la ubicación');
+  mostrar('horarioMsg', 'Buscando tu ubicación…', 'ok');
+  try {
+    const pos = await leerUbicacion();
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: {lat: pos.coords.latitude, lng: pos.coords.longitude}});
+    await renderNegocioPanel(false); mostrar('horarioMsg', 'Ubicación del negocio guardada', 'ok');
+  } catch (e) {
+    mostrar('horarioMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
+  }
 }
 function alternarSiempre() { document.getElementById('bloqueHoras').classList.toggle('hidden', document.getElementById('hSiempre').checked); }
 async function guardarHorario() {
   const siempre = document.getElementById('hSiempre').checked;
   const dias = [...document.querySelectorAll('#hDias button.on')].map(b => parseInt(b.dataset.d, 10));
   try {
-    await api('/mi-negocio/ajustes', {method: 'PUT', body: {siempre, abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias, domicilio: document.getElementById('hDomicilio').value}});
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: {siempre, abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias, domicilio: document.getElementById('hDomicilio').value, por_km: document.getElementById('hPorKm').value}});
     await renderNegocioPanel(false); mostrar('horarioMsg', 'Guardado', 'ok');
   } catch (e) { mostrar('horarioMsg', e.message); }
 }
@@ -849,7 +890,7 @@ function renderPedidos(pedidos, primera) {
       <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
       <div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>
       <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
-      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(o.domicilio)}</span></div></div>
+      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div></div>
       <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && o.estado !== 'entregado' && o.estado !== 'rechazado' ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
       ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
