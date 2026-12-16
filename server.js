@@ -43,6 +43,8 @@ async function iniciarDB() {
       token TEXT PRIMARY KEY, tipo TEXT NOT NULL, negocio_id INT REFERENCES negocios(id) ON DELETE CASCADE,
       creado TIMESTAMPTZ NOT NULL DEFAULT now());
   `);
+  await q(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS metodo_pago TEXT NOT NULL DEFAULT 'transferencia';
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS paga_con INT;`);
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
 
@@ -191,7 +193,8 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (nombre.length < 2) err('Escribe tu nombre');
   if (tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
   if (dir.length < 5) err('Escribe tu dirección o barrio');
-  if (!req.file) err('Sube la captura de pantalla de tu pago');
+  const metodo = req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';
+  if (metodo === 'transferencia' && !req.file) err('Sube la captura de pantalla de tu pago');
   let pedidos;
   try { pedidos = JSON.parse(req.body.items || '[]'); } catch { err('El pedido llegó dañado. Intenta de nuevo.'); }
   if (!Array.isArray(pedidos) || !pedidos.length || pedidos.length > 50) err('Tu carrito está vacío');
@@ -199,7 +202,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   const nr = await q('SELECT * FROM negocios WHERE id=$1', [negocioId]);
   const n = nr.rows[0];
   if (!n) err('Ese negocio ya no está disponible', 404);
-  if (!n.qr_id) err('Este negocio aún no configuró su QR de pago');
+  if (metodo === 'transferencia' && !n.qr_id) err('Este negocio solo recibe pago en efectivo por ahora');
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
   const pr = await q('SELECT * FROM productos WHERE negocio_id=$1', [n.id]);
@@ -212,20 +215,26 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
     if (previo) previo.cantidad += cant; else items.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
   }
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + n.domicilio;
+  let pagaCon = null;
+  if (metodo === 'efectivo' && String(req.body.paga_con || '').trim()) {
+    pagaCon = entero(req.body.paga_con);
+    if (!(pagaCon >= total && pagaCon <= 10000000)) err('El billete con el que pagas debe ser igual o mayor al total ($' + total.toLocaleString('es-CO') + ')');
+  }
   if (entero(req.body.total_esperado) !== total) err('Los precios cambiaron mientras pedías. El total ahora es $' + total.toLocaleString('es-CO') + '. Vuelve a abrir el pedido para revisarlo.');
 
   const cli = await pool.connect();
   try {
     await cli.query('BEGIN');
-    const compId = await guardarImagen(req.file, true, (t, p) => cli.query(t, p));
+    const compId = metodo === 'transferencia' ? await guardarImagen(req.file, true, (t, p) => cli.query(t, p)) : null;
     let codigo;
     for (let i = 0; i < 6; i++) {
       codigo = nuevoCodigo();
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), n.domicilio, total, compId]);
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), n.domicilio, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar']);
     await cli.query('COMMIT');
     res.json({ codigo });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
@@ -239,17 +248,17 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
   const p = r.rows[0];
   if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
-    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, total: p.total, motivo: p.motivo });
+    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con });
 }));
 
 app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async (req, res) => {
   limitar('recomp:' + req.ip, 20, 60 * 60e3);
   const codigo = texto(req.params.codigo, 10).toUpperCase();
   if (!req.file) err('Sube la captura de tu pago');
-  const r = await q('SELECT id, estado, comprobante_id FROM pedidos WHERE codigo=$1', [codigo]);
+  const r = await q('SELECT id, estado, comprobante_id, metodo_pago FROM pedidos WHERE codigo=$1', [codigo]);
   const p = r.rows[0];
   if (!p) err('No encontramos ese pedido', 404);
-  if (p.estado !== 'rechazado') err('Este pedido no está esperando otro comprobante');
+  if (p.estado !== 'rechazado' || p.metodo_pago !== 'transferencia') err('Este pedido no está esperando otro comprobante');
   const nuevo = await guardarImagen(req.file, true);
   await q(`UPDATE pedidos SET comprobante_id=$1, estado='por_verificar', motivo=NULL, actualizado=now() WHERE id=$2`, [nuevo, p.id]);
   await borrarImagen(p.comprobante_id);
@@ -298,7 +307,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
   const [nr, pr, or] = await Promise.all([
     q('SELECT * FROM negocios WHERE id=$1', [req.negocioId]),
     q('SELECT * FROM productos WHERE negocio_id=$1 ORDER BY seccion, id', [req.negocioId]),
-    q(`SELECT * FROM pedidos WHERE negocio_id=$1 AND (estado IN ('por_verificar','confirmado','rechazado') OR creado > now() - interval '7 days')
+    q(`SELECT * FROM pedidos WHERE negocio_id=$1 AND (estado IN ('pendiente','por_verificar','confirmado','rechazado') OR creado > now() - interval '7 days')
        ORDER BY id DESC LIMIT 150`, [req.negocioId])
   ]);
   const n = nr.rows[0];
@@ -309,7 +318,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con }))
   });
 }));
 
@@ -354,7 +363,7 @@ app.get('/api/mi-negocio/pedidos/:id/comprobante', soloNegocio, h(async (req, re
   res.set('Content-Type', r.rows[0].mime).set('Cache-Control', 'private, no-store').send(r.rows[0].datos);
 }));
 
-const TRANSICIONES = { por_verificar: ['confirmado', 'rechazado'], confirmado: ['entregado'], rechazado: [], entregado: [] };
+const TRANSICIONES = { pendiente: ['confirmado', 'rechazado'], por_verificar: ['confirmado', 'rechazado'], confirmado: ['entregado'], rechazado: [], entregado: [] };
 app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) => {
   const nuevo = String(req.body.estado || ''), motivo = texto(req.body.motivo, 200);
   const r = await q('SELECT estado FROM pedidos WHERE id=$1 AND negocio_id=$2', [entero(req.params.id), req.negocioId]);
@@ -406,6 +415,7 @@ app.delete('/api/productos/:id', soloNegocio, h(async (req, res) => {
 
 // ---------- página y errores ----------
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(__dirname, 'sw.js')); });
 // Solo se entrega index.html (nunca server.js ni otros archivos del repo)
 app.use((req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
 app.use((e, req, res, next) => {

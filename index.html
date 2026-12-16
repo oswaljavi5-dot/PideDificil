@@ -118,6 +118,19 @@
   .tabs button.act{background:var(--verde);color:white}
   .tabs .badge-n{display:inline-block;min-width:20px;height:20px;line-height:20px;padding:0 6px;border-radius:10px;background:#EF4444;color:white;font-size:11px;font-weight:700;margin-left:4px}
   .tabs .punto{display:inline-block;width:9px;height:9px;border-radius:50%;background:#F59E0B;margin-left:4px}
+  .metodos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 4px}
+  .metodo{border:2px solid #E5E7EB;background:white;border-radius:14px;padding:12px 8px;cursor:pointer;font-size:15px;font-weight:700;color:#111827;text-align:center;font-family:inherit}
+  .metodo small{display:block;font-size:11px;font-weight:400;color:#6B7280;margin-top:3px}
+  .metodo.on{border-color:var(--verde);background:#ECFDF5;color:var(--verde-oscuro)}
+  .metodo:disabled{opacity:.45;cursor:not-allowed}
+  .chip-pago{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:700;margin:4px 0}
+  .chip-pago.efectivo{background:#FEF3C7;color:#92400E} .chip-pago.transferencia{background:#DBEAFE;color:#1E40AF}
+  .pe-pendiente{background:#FEF3C7;color:#92400E}
+  .toast-pedido{position:fixed;top:10px;left:10px;right:10px;max-width:520px;margin:0 auto;background:#065F46;color:white;border-radius:16px;padding:14px 16px;z-index:80;box-shadow:0 8px 30px #0006;cursor:pointer;display:none;animation:latido 1s ease-in-out 3}
+  .toast-pedido.on{display:block}
+  .toast-pedido b{font-size:17px;display:block}
+  @keyframes latido{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+  .aviso-sonido{background:#FEF3C7;color:#92400E;border:none;border-radius:12px;padding:12px;width:100%;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:14px;text-align:left;font-family:inherit}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -152,6 +165,7 @@
   <div class="chips" id="segGuardados"></div>
   <div id="segResultado"></div>
 </div></div>
+<div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b>🛵 ¡Pedido nuevo!</b><span id="toastTexto"></span></div>
 <!-- Visor de imágenes -->
 <div class="overlay" id="ovImagen" onclick="cerrarOverlay('ovImagen')"><button class="cerrar" style="position:fixed" onclick="cerrarOverlay('ovImagen')" aria-label="Cerrar">×</button><img id="visorImg" class="visor" alt=""></div>
 
@@ -189,8 +203,10 @@
       <p id="infoNegocio" style="font-size:13px;color:#666"></p>
       <div id="estadoNegocio" class="estado" style="margin-top:8px"></div>
       <label class="check"><input type="checkbox" id="pausado" onchange="guardarPausa()"> Pausar pedidos por hoy (mostrar como cerrado)</label>
+      <label class="check"><input type="checkbox" id="pantallaOn" onchange="alternarPantalla()"> Mantener la pantalla encendida mientras atiendo</label>
       <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
 
+    <button class="aviso-sonido hidden" id="avisoSonido" onclick="activarAvisos()">🔔 Toca aquí para activar el sonido de pedidos nuevos</button>
     <div class="tabs" id="tabsNegocio" role="tablist">
       <button class="act" id="tabBtnPedidos" role="tab" onclick="irTab('pedidos')">🧾 Pedidos<span id="badgePedidos"></span></button>
       <button id="tabBtnProductos" role="tab" onclick="irTab('productos')">📋 Productos</button>
@@ -205,7 +221,7 @@
 
     <div id="tabNegocio" class="hidden">
     <div class="card-panel"><h2>💳 Código QR de pago</h2>
-      <p style="font-size:13px;color:#666">Sube el QR de tu Nequi, Bancolombia, Bre-B u otra cuenta. Los clientes lo verán al pagar y te mandarán la captura del comprobante.</p>
+      <p style="font-size:13px;color:#666">Sube el QR de tu Nequi, Bancolombia, Bre-B u otra cuenta. Los clientes que elijan transferencia lo verán al pagar y te mandarán la captura del comprobante. Si no lo subes, solo podrán pagarte en efectivo.</p>
       <div id="qrActual"></div>
       <input id="qrArchivo" type="file" accept="image/*" onchange="subirQR(this)">
       <div id="qrMsg" class="msg"></div></div>
@@ -374,7 +390,7 @@ function abrirNegocio(id) {
       const bloqueado = !e.abierto || p.agotado;
       return `<div class="item ${p.agotado ? 'agotado' : ''}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
     }).join('')).join('');
-  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">Domicilio ${money(n.domicilio)} • Pagas con QR</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${!n.qr ? '<div class="aviso ambar">Este negocio aún no configuró su QR de pago, por ahora no puede recibir pedidos por la app.</div>' : ''}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
+  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">Domicilio ${money(n.domicilio)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
 }
 function volver() { document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
@@ -414,7 +430,7 @@ function actualizarCarrito() {
 }
 
 // ---------- pago con QR ----------
-let comprobanteBlob = null, pidiendo = false;
+let comprobanteBlob = null, pidiendo = false, metodoPago = null, totalCheckout = 0;
 async function pedir() {
   if (!negocioCarritoId || !Object.keys(carrito).length) return;
   try { negocios = await api('/negocios'); } catch (e) { return alert('No pudimos revisar el menú. Revisa tu conexión e intenta de nuevo.'); }
@@ -442,19 +458,47 @@ async function pedir() {
     <label>Tu celular</label><input id="cTel" inputmode="tel" maxlength="20" value="${esc(c.tel || '')}" placeholder="Ej: 3001234567">
     <label>Dirección o barrio para el domicilio</label><input id="cDir" maxlength="160" value="${esc(c.dir || '')}" placeholder="Ej: Calle 5 #4-3, barrio Centro">
     <label>Notas (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="Ej: sin cebolla, tocar el timbre"></textarea>
-    ${n.qr ? `<div class="qr-caja"><b>1. Paga con este QR</b><div class="valor">${money(total)}</div>
+    <label><b>¿Cómo vas a pagar?</b></label>
+    <div class="metodos">
+      <button type="button" class="metodo" data-m="efectivo" onclick="elegirMetodo('efectivo')">💵 Efectivo<small>Pagas al recibir</small></button>
+      <button type="button" class="metodo" data-m="transferencia" ${n.qr ? '' : 'disabled'} onclick="elegirMetodo('transferencia')">📲 Transferencia<small>${n.qr ? 'Nequi, Bancolombia, Bre-B' : 'Este negocio no la tiene'}</small></button>
+    </div>
+    <div id="bloqueEfectivo" class="hidden">
+      <label>¿Con cuánto vas a pagar? (opcional, para que te lleven el vuelto)</label>
+      <input id="cPagaCon" type="number" inputmode="numeric" placeholder="Ej: 50000" oninput="calcularVuelto()">
+      <div id="vuelto" style="font-size:13px;color:#065F46;font-weight:600"></div>
+      <div class="aviso verde" style="font-size:12px">Pagas <b>${money(total)}</b> en efectivo cuando te llegue el pedido. El negocio te confirmará aquí cuando lo acepte.</div>
+    </div>
+    ${n.qr ? `<div id="bloqueTransferencia" class="hidden"><div class="qr-caja"><b>1. Paga con este QR</b><div class="valor">${money(total)}</div>
         <img src="${esc(n.qr)}" alt="Código QR de pago de ${esc(n.nombre)}"><div style="margin-top:8px"><a href="${esc(n.qr)}" download="qr-${esc(n.nombre)}.jpg" style="font-size:13px;color:#065F46">Descargar el QR</a></div>
         <ol class="pasos" style="text-align:left"><li>Abre tu app de pagos (Nequi, Bancolombia, etc.).</li><li>Escanea el QR o súbelo desde la galería.</li><li>Paga <b>exactamente ${money(total)}</b>.</li><li>Toma una captura de pantalla del comprobante.</li></ol></div>
       <label><b>2. Sube la captura de tu pago</b></label>
       <input id="cComprobante" type="file" accept="image/*" onchange="elegirComprobante(this)">
       <div class="foto-prev" id="compPrev"><img id="compPrevImg" alt="Tu comprobante"></div>
-      <div class="aviso verde" style="font-size:12px">El negocio revisará que el pago haya llegado antes de preparar tu pedido.</div>
-      <div id="checkoutMsg" class="msg"></div>
-      <button class="btn-naranja" id="btnEnviarPedido" onclick="enviarPedido(${n.id}, ${total})">Enviar comprobante y hacer pedido</button>`
-      : `<div class="aviso ambar">Este negocio aún no configuró su QR de pago, así que no puede recibir pedidos por la app. Puedes escribirle por WhatsApp: <a href="https://wa.me/${esc(n.whatsapp)}" target="_blank" rel="noopener">abrir chat</a></div>`}
+      <div class="aviso verde" style="font-size:12px">El negocio revisará que el pago haya llegado antes de preparar tu pedido.</div></div>` : ''}
+    <div id="checkoutMsg" class="msg"></div>
+    <button class="btn-naranja" id="btnEnviarPedido" onclick="enviarPedido(${n.id}, ${total})" disabled>Elige cómo vas a pagar</button>
     <button class="btn-gris" onclick="cerrarOverlay('ovCheckout')">← Volver y cambiar mi pedido</button>`;
+  metodoPago = null; totalCheckout = total;
   abrirOverlay('ovCheckout');
   document.querySelector('#ovCheckout').scrollTop = 0;
+  if (!n.qr) elegirMetodo('efectivo');
+}
+const TEXTO_BOTON = {efectivo: 'Hacer pedido · pago en efectivo', transferencia: 'Enviar comprobante y hacer pedido'};
+function elegirMetodo(m) {
+  metodoPago = m;
+  document.querySelectorAll('#checkoutCuerpo .metodo').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  document.getElementById('bloqueEfectivo').classList.toggle('hidden', m !== 'efectivo');
+  const bt = document.getElementById('bloqueTransferencia'); if (bt) bt.classList.toggle('hidden', m !== 'transferencia');
+  const btn = document.getElementById('btnEnviarPedido'); btn.disabled = false; btn.textContent = TEXTO_BOTON[m];
+  mostrar('checkoutMsg', '');
+}
+function calcularVuelto() {
+  const v = parseInt(document.getElementById('cPagaCon').value, 10), el = document.getElementById('vuelto');
+  el.style.color = '#065F46';
+  if (!v) el.textContent = '';
+  else if (v < totalCheckout) { el.textContent = 'Ese valor es menor al total (' + money(totalCheckout) + ')'; el.style.color = '#B91C1C'; }
+  else el.textContent = v === totalCheckout ? 'Pagas exacto, sin vuelto' : 'Te llevan de vuelto ' + money(v - totalCheckout);
 }
 async function elegirComprobante(input) {
   const f = input.files[0]; if (!f) return;
@@ -472,7 +516,10 @@ async function enviarPedido(negocioId, total) {
   if (nombre.length < 2) return mostrar('checkoutMsg', 'Escribe tu nombre');
   if (tel.replace(/\D/g, '').length < 7) return mostrar('checkoutMsg', 'Escribe tu número de celular');
   if (dir.length < 5) return mostrar('checkoutMsg', 'Escribe tu dirección o barrio');
-  if (!comprobanteBlob) return mostrar('checkoutMsg', 'Sube la captura de pantalla de tu pago');
+  if (!metodoPago) return mostrar('checkoutMsg', 'Elige si pagas en efectivo o por transferencia');
+  if (metodoPago === 'transferencia' && !comprobanteBlob) return mostrar('checkoutMsg', 'Sube la captura de pantalla de tu pago');
+  const pagaCon = metodoPago === 'efectivo' ? v('cPagaCon') : '';
+  if (pagaCon && parseInt(pagaCon, 10) < total) return mostrar('checkoutMsg', 'El valor con el que pagas debe ser igual o mayor al total (' + money(total) + ')');
   pidiendo = true; const btn = document.getElementById('btnEnviarPedido'); btn.disabled = true; btn.textContent = 'Enviando…'; mostrar('checkoutMsg', '');
   try {
     const f = new FormData();
@@ -480,23 +527,35 @@ async function enviarPedido(negocioId, total) {
     f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant}))));
     f.append('nombre', nombre); f.append('telefono', tel); f.append('direccion', dir); f.append('notas', v('cNotas'));
     f.append('total_esperado', total);
-    f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
+    f.append('metodo_pago', metodoPago);
+    if (metodoPago === 'efectivo') f.append('paga_con', pagaCon);
+    else f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
     const r = await api('/pedidos', {method: 'POST', form: f});
     localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir}));
     guardarCodigo(r.codigo);
     vaciar(); cerrarOverlay('ovCheckout');
     abrirSeguimiento(r.codigo, true);
-  } catch (e) { mostrar('checkoutMsg', e.message); btn.disabled = false; btn.textContent = 'Enviar comprobante y hacer pedido'; }
+  } catch (e) { mostrar('checkoutMsg', e.message); btn.disabled = false; btn.textContent = TEXTO_BOTON[metodoPago]; }
   pidiendo = false;
 }
 
 // ---------- seguimiento del pedido ----------
 const INFO_ESTADO = {
+  pendiente: {txt:'Esperando al negocio', det:'Tu pedido llegó. El negocio lo va a revisar y aceptar en un momento. Pagas en efectivo cuando te llegue.'},
   por_verificar: {txt:'Pago por verificar', det:'El negocio está revisando tu pago. Te avisamos aquí apenas lo confirme.'},
   confirmado: {txt:'Pago confirmado · en preparación', det:'¡Listo! El negocio recibió tu pago y está preparando tu pedido.'},
   entregado: {txt:'Entregado', det:'Tu pedido fue entregado. ¡Buen provecho!'},
   rechazado: {txt:'Pago rechazado', det:'El negocio no pudo confirmar tu pago. Revisa el motivo y envía otra captura.'}
 };
+const INFO_EFECTIVO = {
+  confirmado: {txt:'Aceptado · en preparación', det:'¡Listo! El negocio aceptó tu pedido y lo está preparando. Ten listo el efectivo.'},
+  rechazado: {txt:'Pedido rechazado', det:'El negocio no pudo aceptar tu pedido.'}
+};
+const esNuevo = o => o.estado === 'pendiente' || o.estado === 'por_verificar';
+const infoPedido = o => (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
+const lineaPago = o => o.metodo_pago === 'efectivo'
+  ? `<span class="chip-pago efectivo">💵 Efectivo</span>${o.paga_con ? ` <span style="font-size:13px">paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}</span>` : ''}`
+  : '<span class="chip-pago transferencia">📲 Transferencia</span>';
 let codigoActual = null, pollSeguimiento = null, comprobanteReenvio = null;
 const codigosGuardados = () => { try { return JSON.parse(localStorage.getItem('pide_pedidos') || '[]'); } catch (e) { return []; } };
 function guardarCodigo(c) { localStorage.setItem('pide_pedidos', JSON.stringify([c, ...codigosGuardados().filter(x => x !== c)].slice(0, 8))); }
@@ -517,17 +576,18 @@ async function consultarPedido(silencioso) {
   try {
     const p = await api('/pedidos/' + encodeURIComponent(codigo));
     codigoActual = codigo; guardarCodigo(codigo);
-    const info = INFO_ESTADO[p.estado] || {txt: p.estado, det: ''};
+    const info = infoPedido(p), efectivo = p.metodo_pago === 'efectivo';
     const cli = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
-    const aviso = encodeURIComponent(`Hola ${p.negocio}, soy ${cli.nombre || 'un cliente'}. Hice el pedido ${p.codigo} por ${money(p.total)} y ya envié el comprobante de pago.`);
+    const aviso = encodeURIComponent(`Hola ${p.negocio}, soy ${cli.nombre || 'un cliente'}. Hice el pedido ${p.codigo} por ${money(p.total)} ${efectivo ? 'y voy a pagar en efectivo al recibirlo.' : 'y ya envié el comprobante de pago.'}`);
     const el = document.getElementById('segResultado');
     if (silencioso && el.dataset.estado === p.estado && el.dataset.codigo === codigo) return;
     el.dataset.estado = p.estado; el.dataset.codigo = codigo;
     el.innerHTML = `<div class="pedido"><div class="cab"><b>${esc(p.negocio)}</b><span class="pill-estado pe-${esc(p.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
-      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>Total pagado</span><span>${money(p.total)}</span></div></div>
-      <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : p.estado === 'por_verificar' ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
-      ${p.estado === 'rechazado' ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
+      <div class="lin">${lineaPago(p)}</div>
+      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
+      <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
+      ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
       <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
   } catch (e) { if (!silencioso) document.getElementById('segResultado').innerHTML = `<div class="aviso rojo">${esc(e.message)}</div>`; }
 }
@@ -564,11 +624,75 @@ async function login() {
 }
 function cerrarSesion() { detenerPoll(); guardarSesion(null, null); datosNegocio = null; vistosPorVerificar = null; document.title = TITULO_BASE; limpiarFormProducto(); mostrarPanel('loginCard'); }
 function prepararSonido() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {} }
-function beep() {
-  try { if (!audioCtx) return; const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination); o.frequency.value = 880; g.gain.value = 0.2; o.start(); o.stop(audioCtx.currentTime + 0.3); } catch (e) {}
+// Sonido: los celulares solo dejan sonar después de que la persona toca la pantalla.
+function sonidoListo() { return audioCtx && audioCtx.state === 'running'; }
+function campanita() {
+  try {
+    if (!audioCtx) return;
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime;
+    [0, 0.9].forEach(rep => [[880, 0], [1175, 0.18], [1568, 0.36]].forEach(([f, d]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = t0 + rep + d;
+      o.type = 'triangle'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.start(t); o.stop(t + 0.55);
+    }));
+  } catch (e) {}
 }
-function iniciarPoll() { detenerPoll(); pollPanel = setInterval(() => { if (tipoSesion === 'negocio' && token) actualizarPedidos(true); }, 20000); }
-function detenerPoll() { clearInterval(pollPanel); pollPanel = null; }
+function revisarAvisoSonido() {
+  const falta = tipoSesion === 'negocio' && (!sonidoListo() || ('Notification' in window && Notification.permission === 'default'));
+  document.getElementById('avisoSonido').classList.toggle('hidden', !falta);
+}
+async function activarAvisos() {
+  prepararSonido(); campanita();
+  try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch (e) {}
+  setTimeout(revisarAvisoSonido, 300);
+}
+let swRegistro = null;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').then(r => swRegistro = r).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'abrir-pedidos') verPedidoNuevo(); });
+}
+async function notificacionSistema(titulo, cuerpo, tag) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const op = {body: cuerpo, tag, renotify: true, requireInteraction: true, vibrate: [300, 150, 300, 150, 600]};
+  try { if (swRegistro) return await swRegistro.showNotification(titulo, op); new Notification(titulo, op); } catch (e) {}
+}
+let toastTimer = null;
+function avisarPedidoNuevo(nuevos) {
+  campanita();
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
+  const o = nuevos[0];
+  const texto = nuevos.length > 1 ? `${nuevos.length} pedidos nuevos` : `${o.cliente_nombre} · ${money(o.total)} · ${o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`;
+  document.getElementById('toastTexto').textContent = texto;
+  document.getElementById('toastPedido').classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => document.getElementById('toastPedido').classList.remove('on'), 20000);
+  if (document.hidden) notificacionSistema('🛵 ¡Pedido nuevo!', texto, 'pedido-' + o.id);
+}
+function verPedidoNuevo() {
+  document.getElementById('toastPedido').classList.remove('on');
+  if (tipoSesion === 'negocio' && document.getElementById('vistaPanel').style.display === 'block') irTab('pedidos');
+}
+// Pantalla encendida (para que el celular no se duerma y siga revisando pedidos)
+let wakeLock = null;
+async function pedirPantalla() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } } catch (e) {}
+}
+function alternarPantalla() {
+  const on = document.getElementById('pantallaOn').checked;
+  localStorage.setItem('pide_pantalla', on ? '1' : '');
+  if (on) pedirPantalla(); else if (wakeLock) { wakeLock.release(); wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || tipoSesion !== 'negocio' || !token || !pollPanel) return;
+  actualizarPedidos(true);
+  if (localStorage.getItem('pide_pantalla')) pedirPantalla();
+});
+document.addEventListener('pointerdown', () => { if (tipoSesion === 'negocio' && pollPanel) { prepararSonido(); setTimeout(revisarAvisoSonido, 200); } });
+function iniciarPoll() { detenerPoll(); pollPanel = setInterval(() => { if (tipoSesion === 'negocio' && token) actualizarPedidos(true); }, 10000); revisarAvisoSonido();
+  document.getElementById('pantallaOn').checked = !!localStorage.getItem('pide_pantalla');
+  if (localStorage.getItem('pide_pantalla')) pedirPantalla(); }
+function detenerPoll() { clearInterval(pollPanel); pollPanel = null; if (wakeLock) { wakeLock.release(); wakeLock = null; } document.getElementById('avisoSonido').classList.add('hidden'); }
 
 // admin
 async function crearNegocio() {
@@ -589,7 +713,7 @@ async function renderAdmin() {
   const lista = await api('/admin/negocios');
   document.getElementById('listaCats').innerHTML = [...new Set([...CATS_BASE, ...lista.map(n => n.categoria)])].map(c => `<option value="${esc(c)}">`).join('');
   document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
-    `<div class="prod-row"><div><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">Usuario: ${esc(n.usuario)} • ${esc(n.categoria)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR</b>'}</span></div><button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div>`).join('')
+    `<div class="prod-row"><div><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">Usuario: ${esc(n.usuario)} • ${esc(n.categoria)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span></div><button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div>`).join('')
     : '<p style="color:#888">Todavía no has creado negocios.</p>';
 }
 async function eliminarNegocio(id) {
@@ -606,7 +730,7 @@ async function renderNegocioPanel(cargarForm) {
   const el = document.getElementById('estadoNegocio'); el.className = 'estado ' + (e.abierto ? 'on' : 'off'); el.innerHTML = `<span class="dot"></span>${esc('Los clientes ven: ' + e.texto)}`;
   document.getElementById('pausado').checked = h.pausado;
   document.getElementById('puntoNegocio').innerHTML = n.qr ? '' : '<span class="punto" title="Falta subir tu QR"></span>';
-  document.getElementById('qrActual').innerHTML = n.qr ? `<img class="qr-mini" src="${esc(n.qr)}?t=${Date.now()}" alt="Tu QR de pago">` : '<div class="aviso ambar">Todavía no has subido tu QR. Sin él los clientes no pueden hacer pedidos.</div>';
+  document.getElementById('qrActual').innerHTML = n.qr ? `<img class="qr-mini" src="${esc(n.qr)}?t=${Date.now()}" alt="Tu QR de pago">` : '<div class="aviso ambar">Todavía no has subido tu QR. Sin él tus clientes solo pueden pagar en efectivo.</div>';
   if (cargarForm) {
     document.getElementById('hSiempre').checked = h.siempre;
     document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio;
@@ -656,30 +780,33 @@ function irTab(cual) {
   window.scrollTo(0, 0);
 }
 // negocio: pedidos
-const ORDEN_ESTADO = {por_verificar: 0, confirmado: 1, rechazado: 2, entregado: 3};
+const ORDEN_ESTADO = {pendiente: 0, por_verificar: 0, confirmado: 1, rechazado: 2, entregado: 3};
 function renderPedidos(pedidos, primera) {
-  const pend = pedidos.filter(p => p.estado === 'por_verificar');
+  const pend = pedidos.filter(esNuevo);
   const ids = new Set(pend.map(p => p.id));
-  if (vistosPorVerificar && [...ids].some(id => !vistosPorVerificar.has(id))) beep();
-  vistosPorVerificar = ids;
-  document.title = pend.length ? `(${pend.length}) Pedidos por verificar · PideDificil` : TITULO_BASE;
+  const llegaron = vistosPorVerificar ? pend.filter(p => !vistosPorVerificar.has(p.id)) : [];
+  vistosPorVerificar = new Set([...(vistosPorVerificar || []), ...ids]);
+  if (llegaron.length) avisarPedidoNuevo(llegaron);
+  document.title = pend.length ? `(${pend.length}) Pedidos nuevos · PideDificil` : TITULO_BASE;
   document.getElementById('badgePedidos').innerHTML = pend.length ? `<span class="badge-n">${pend.length}</span>` : '';
-  document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando que verifiques el pago.</b> Revisa tu app del banco y compara el valor.</div>` : '';
+  document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando tu respuesta.</b> En los de transferencia revisa tu app del banco y compara el valor.</div>` : '';
   const orden = [...pedidos].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || b.id - a.id);
   document.getElementById('listaPedidos').innerHTML = orden.length ? orden.map(o => {
-    const info = INFO_ESTADO[o.estado] || {txt: o.estado};
+    const info = infoPedido(o), efectivo = o.metodo_pago === 'efectivo';
     const tel = String(o.cliente_tel || '').replace(/\D/g, '');
-    return `<div class="pedido ${o.estado === 'por_verificar' ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
+    return `<div class="pedido ${esNuevo(o) ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">${fechaCorta(o.creado)}</div>
       <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
-      <div class="lin">📍 ${esc(o.cliente_dir)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
+      <div class="lin">📍 ${esc(o.cliente_dir)}</div>
+      <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
       <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(o.domicilio)}</span></div></div>
-      <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : 'Total: '}${money(o.total)}</div>
-      ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}. Esperando otra captura del cliente.</div>` : ''}
+      <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && o.estado !== 'entregado' && o.estado !== 'rechazado' ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
+      ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
         ${o.tiene_comprobante ? `<button class="pill" onclick="verComprobante(${o.id})">🧾 Ver comprobante</button>` : ''}
         <a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>
         ${o.estado === 'por_verificar' ? `<button class="add" onclick="confirmarPago(${o.id}, ${o.total})">✓ Confirmar pago</button><button class="btn-rojo" onclick="rechazarPago(${o.id})">✕ Rechazar</button>` : ''}
+        ${o.estado === 'pendiente' ? `<button class="add" onclick="aceptarPedido(${o.id})">✓ Aceptar pedido</button><button class="btn-rojo" onclick="rechazarPedido(${o.id})">✕ Rechazar</button>` : ''}
         ${o.estado === 'confirmado' ? `<button class="add" onclick="marcarEntregado(${o.id})">🛵 Marcar entregado</button>` : ''}
       </div></div>`;
   }).join('') : '<p style="color:#888">Todavía no hay pedidos. Cuando un cliente pague, aparecerá aquí.</p>';
@@ -704,6 +831,11 @@ async function cambiarEstadoPedido(id, estadoNuevo, motivo) {
 function confirmarPago(id, total) { if (confirm('¿Ya revisaste en tu app del banco que llegaron ' + money(total) + '?\n\nSolo confirma si el dinero ya está en tu cuenta.')) cambiarEstadoPedido(id, 'confirmado'); }
 function rechazarPago(id) {
   const m = prompt('¿Por qué rechazas el pago? El cliente verá este mensaje.\nEj: El valor no coincide, faltan $3.000');
+  if (m && m.trim()) cambiarEstadoPedido(id, 'rechazado', m.trim());
+}
+function aceptarPedido(id) { if (confirm('¿Aceptar este pedido? El cliente verá que lo estás preparando.')) cambiarEstadoPedido(id, 'confirmado'); }
+function rechazarPedido(id) {
+  const m = prompt('¿Por qué rechazas el pedido? El cliente verá este mensaje.\nEj: Se nos acabó la carne, no llegamos a ese barrio');
   if (m && m.trim()) cambiarEstadoPedido(id, 'rechazado', m.trim());
 }
 function marcarEntregado(id) { if (confirm('¿Marcar este pedido como entregado?')) cambiarEstadoPedido(id, 'entregado'); }

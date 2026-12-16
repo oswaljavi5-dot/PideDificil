@@ -1,10 +1,11 @@
 # PideDificil 🍔
 
-App de domicilios para El Difícil, Magdalena. Los clientes piden y pagan con el QR del negocio (Nequi, Bancolombia, Bre-B…) y suben la captura del comprobante; el negocio verifica el pago y despacha.
+App de domicilios para El Difícil, Magdalena. Los clientes piden y eligen cómo pagar: **efectivo** al recibir (pueden indicar con cuánto pagan para el vuelto) o **transferencia** con el QR del negocio (Nequi, Bancolombia, Bre-B…), subiendo la captura del comprobante. El panel del negocio avisa cada pedido nuevo con sonido, vibración y notificación.
 
 ## Cómo está hecha
 
 - `index.html`: la página (clientes, panel del negocio y panel admin).
+- `sw.js`: muestra las notificaciones de pedidos nuevos en el celular del negocio.
 - `server.js`: servidor Node + Express con base de datos Postgres. Las fotos, QR y comprobantes se guardan dentro de la base de datos (el disco del plan gratis de Render se borra en cada despliegue).
 - Los comprobantes de pago son privados: solo los ve el negocio con su sesión.
 
