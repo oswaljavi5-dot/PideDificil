@@ -423,6 +423,66 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   res.json({ ok: true });
 }));
 
+// ---------- contabilidad ----------
+// Cuenta como ingreso: transferencias confirmadas o entregadas, y efectivo ya entregado (cobrado).
+const FECHA_P = `(p.creado AT TIME ZONE 'America/Bogota')::date`;
+const INGRESO = `((p.metodo_pago='transferencia' AND p.estado IN ('confirmado','entregado')) OR (p.metodo_pago='efectivo' AND p.estado='entregado'))`;
+function rangoFechas(req) {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  const f = /^\d{4}-\d{2}-\d{2}$/;
+  const desde = f.test(req.query.desde || '') ? req.query.desde : hoy;
+  const hasta = f.test(req.query.hasta || '') ? req.query.hasta : hoy;
+  if (desde > hasta) err('La fecha inicial no puede ser después de la final');
+  return { desde, hasta };
+}
+app.get('/api/mi-negocio/contabilidad', soloNegocio, h(async (req, res) => {
+  const { desde, hasta } = rangoFechas(req);
+  const W = `p.negocio_id=$1 AND ${FECHA_P} BETWEEN $2 AND $3`, args = [req.negocioId, desde, hasta];
+  const [r, dias, prods] = await Promise.all([
+    q(`SELECT
+        COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS total, COUNT(*) FILTER (WHERE ${INGRESO})::int AS pedidos,
+        COALESCE(SUM(domicilio) FILTER (WHERE ${INGRESO}),0)::int AS domicilios,
+        COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo'),0)::int AS ef_total,
+        COUNT(*) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo')::int AS ef_pedidos,
+        COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='transferencia'),0)::int AS tr_total,
+        COUNT(*) FILTER (WHERE ${INGRESO} AND metodo_pago='transferencia')::int AS tr_pedidos,
+        COALESCE(SUM(total) FILTER (WHERE metodo_pago='efectivo' AND estado IN ('pendiente','confirmado')),0)::int AS cobrar_total,
+        COUNT(*) FILTER (WHERE metodo_pago='efectivo' AND estado IN ('pendiente','confirmado'))::int AS cobrar_pedidos,
+        COALESCE(SUM(total) FILTER (WHERE estado='por_verificar'),0)::int AS verificar_total,
+        COUNT(*) FILTER (WHERE estado='por_verificar')::int AS verificar_pedidos,
+        COUNT(*) FILTER (WHERE estado='rechazado')::int AS rechazados
+      FROM pedidos p WHERE ${W}`, args),
+    q(`SELECT to_char(${FECHA_P}, 'YYYY-MM-DD') AS fecha,
+        COALESCE(SUM(total) FILTER (WHERE metodo_pago='efectivo'),0)::int AS efectivo,
+        COALESCE(SUM(total) FILTER (WHERE metodo_pago='transferencia'),0)::int AS transferencia,
+        SUM(total)::int AS total, COUNT(*)::int AS pedidos
+      FROM pedidos p WHERE ${W} AND ${INGRESO} GROUP BY 1 ORDER BY 1 DESC LIMIT 120`, args),
+    q(`SELECT i->>'nombre' AS nombre, SUM((i->>'cantidad')::int)::int AS cantidad, SUM((i->>'precio')::int * (i->>'cantidad')::int)::int AS total
+      FROM pedidos p, jsonb_array_elements(p.items) i WHERE ${W} AND ${INGRESO} GROUP BY 1 ORDER BY 3 DESC LIMIT 10`, args)
+  ]);
+  const x = r.rows[0];
+  res.json({ desde, hasta,
+    general: { total: x.total, pedidos: x.pedidos, productos: x.total - x.domicilios, domicilios: x.domicilios },
+    efectivo: { total: x.ef_total, pedidos: x.ef_pedidos },
+    transferencia: { total: x.tr_total, pedidos: x.tr_pedidos },
+    por_cobrar: { total: x.cobrar_total, pedidos: x.cobrar_pedidos },
+    por_verificar: { total: x.verificar_total, pedidos: x.verificar_pedidos },
+    rechazados: x.rechazados, dias: dias.rows, productos: prods.rows });
+}));
+// Descarga para Excel (separado por punto y coma, con BOM para que Excel lea bien las tildes)
+app.get('/api/mi-negocio/contabilidad.csv', soloNegocio, h(async (req, res) => {
+  const { desde, hasta } = rangoFechas(req);
+  const r = await q(`SELECT p.*, to_char(p.creado AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS f, to_char(p.creado AT TIME ZONE 'America/Bogota', 'HH24:MI') AS hr,
+      ${INGRESO} AS cuenta FROM pedidos p WHERE p.negocio_id=$1 AND ${FECHA_P} BETWEEN $2 AND $3 ORDER BY p.creado`, [req.negocioId, desde, hasta]);
+  const ESTADOS = { pendiente: 'Esperando aceptar', por_verificar: 'Pago por verificar', confirmado: 'En preparación', entregado: 'Entregado', rechazado: 'Rechazado' };
+  const c = v => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const filas = [['Fecha', 'Hora', 'Código', 'Cliente', 'Teléfono', 'Método de pago', 'Estado', 'Productos', 'Valor productos', 'Domicilio', 'Total', 'Cuenta como ingreso']];
+  for (const o of r.rows) filas.push([o.f, o.hr, o.codigo, o.cliente_nombre, o.cliente_tel, o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia',
+    ESTADOS[o.estado] || o.estado, o.items.map(i => i.cantidad + 'x ' + i.nombre).join(', '), o.total - o.domicilio, o.domicilio, o.total, o.cuenta ? 'Sí' : 'No']);
+  res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="contabilidad-${desde}-a-${hasta}.csv"`)
+    .send('\ufeff' + filas.map(f => f.map(c).join(';')).join('\r\n'));
+}));
+
 // productos
 function datosProducto(body) {
   const nombre = texto(body.nombre, 80), precio = entero(body.precio);

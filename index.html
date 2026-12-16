@@ -114,7 +114,7 @@
   .chip{background:#F3F4F6;border:none;border-radius:20px;padding:6px 12px;font-size:12px;cursor:pointer}
   .qr-mini{width:130px;height:130px;object-fit:contain;border:1px solid #ddd;border-radius:10px;background:white;display:block;margin:8px 0}
   .tabs{display:flex;gap:6px;background:white;border-radius:16px;padding:6px;box-shadow:0 3px 12px #0001;margin-bottom:14px;position:sticky;top:8px;z-index:15}
-  .tabs button{flex:1;border:none;background:transparent;padding:11px 6px;border-radius:12px;font-size:13px;font-weight:600;color:#4B5563;cursor:pointer;position:relative}
+  .tabs button{flex:1;border:none;background:transparent;padding:10px 3px;border-radius:12px;font-size:12px;font-weight:600;color:#4B5563;cursor:pointer;position:relative}
   .tabs button.act{background:var(--verde);color:white}
   .tabs .badge-n{display:inline-block;min-width:20px;height:20px;line-height:20px;padding:0 6px;border-radius:10px;background:#EF4444;color:white;font-size:11px;font-weight:700;margin-left:4px}
   .tabs .punto{display:inline-block;width:9px;height:9px;border-radius:50%;background:#F59E0B;margin-left:4px}
@@ -137,6 +137,21 @@
   .ubic p{font-size:14px;color:#4B5563;line-height:1.45;margin:6px 0}
   .girando{display:inline-block;animation:gira 1.2s linear infinite}
   @keyframes gira{to{transform:rotate(360deg)}}
+  .periodos{display:flex;gap:6px;overflow:auto;scrollbar-width:none;margin-bottom:8px}
+  .periodos button{white-space:nowrap;border:1px solid #E5E7EB;background:white;padding:8px 12px;border-radius:20px;font-size:13px;cursor:pointer;font-family:inherit}
+  .periodos button.act{background:var(--verde);color:white;border-color:var(--verde)}
+  .conta-total{background:linear-gradient(135deg,#065F46,#0E9F6E);color:white;border-radius:18px;padding:18px;margin-bottom:12px}
+  .conta-total .et{font-size:13px;opacity:.9} .conta-total .v{font-size:32px;font-weight:800;margin:4px 0}
+  .conta-total .sub{font-size:12px;opacity:.9;display:flex;gap:12px;flex-wrap:wrap}
+  .conta-dos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .conta-caja{border-radius:16px;padding:14px}
+  .conta-caja.ef{background:#FEF3C7;color:#78350F} .conta-caja.tr{background:#DBEAFE;color:#1E3A8A}
+  .conta-caja .et{font-size:13px;font-weight:700} .conta-caja .v{font-size:21px;font-weight:800;margin:6px 0 2px} .conta-caja small{font-size:12px;opacity:.85}
+  .barra{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#E5E7EB;margin:4px 0 12px}
+  .barra .ef{background:#F59E0B} .barra .tr{background:#3B82F6}
+  .tabla{width:100%;border-collapse:collapse;font-size:13px}
+  .tabla th{text-align:left;color:#6B7280;font-weight:600;font-size:12px;padding:6px 4px;border-bottom:1px solid #E5E7EB}
+  .tabla td{padding:8px 4px;border-bottom:1px solid #F3F4F6} .tabla td.n,.tabla th.n{text-align:right;white-space:nowrap}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -216,13 +231,29 @@
     <div class="tabs" id="tabsNegocio" role="tablist">
       <button class="act" id="tabBtnPedidos" role="tab" onclick="irTab('pedidos')">🧾 Pedidos<span id="badgePedidos"></span></button>
       <button id="tabBtnProductos" role="tab" onclick="irTab('productos')">📋 Productos</button>
-      <button id="tabBtnNegocio" role="tab" onclick="irTab('negocio')">⚙️ Mi negocio<span id="puntoNegocio"></span></button>
+      <button id="tabBtnContabilidad" role="tab" onclick="irTab('contabilidad')">💰 Contabilidad</button>
+      <button id="tabBtnNegocio" role="tab" onclick="irTab('negocio')">⚙️ Negocio<span id="puntoNegocio"></span></button>
     </div>
 
     <div id="tabPedidos">
     <div class="card-panel" id="cardPedidos"><h2>🧾 Pedidos <button class="pill" style="float:right" onclick="actualizarPedidos()">↻ Actualizar</button></h2>
       <div id="avisoNuevos"></div>
       <div id="listaPedidos"></div></div>
+    </div>
+
+    <div id="tabContabilidad" class="hidden">
+      <div class="card-panel"><h2>💰 Contabilidad</h2>
+        <div class="periodos" id="periodos">
+          <button data-p="hoy" class="act" onclick="elegirPeriodo('hoy')">Hoy</button>
+          <button data-p="ayer" onclick="elegirPeriodo('ayer')">Ayer</button>
+          <button data-p="semana" onclick="elegirPeriodo('semana')">Esta semana</button>
+          <button data-p="mes" onclick="elegirPeriodo('mes')">Este mes</button>
+          <button data-p="todo" onclick="elegirPeriodo('todo')">Todo</button>
+          <button data-p="otro" onclick="elegirPeriodo('otro')">Elegir fechas</button>
+        </div>
+        <div class="fila hidden" id="fechasConta"><div><label>Desde</label><input type="date" id="contaDesde" onchange="cargarContabilidad()"></div><div><label>Hasta</label><input type="date" id="contaHasta" onchange="cargarContabilidad()"></div></div>
+        <div id="contaCuerpo"><p style="color:#888">Cargando…</p></div>
+      </div>
     </div>
 
     <div id="tabNegocio" class="hidden">
@@ -863,13 +894,73 @@ async function subirPortada(input) {
 
 // pestañas del panel del negocio
 function irTab(cual) {
-  ['pedidos', 'productos', 'negocio'].forEach(t => {
+  ['pedidos', 'productos', 'contabilidad', 'negocio'].forEach(t => {
     document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== cual);
     const b = document.getElementById('tabBtn' + t.charAt(0).toUpperCase() + t.slice(1));
     b.classList.toggle('act', t === cual); b.setAttribute('aria-selected', t === cual);
   });
+  if (cual === 'contabilidad') cargarContabilidad();
   window.scrollTo(0, 0);
 }
+// negocio: contabilidad
+let periodoConta = 'hoy';
+const fechaBogota = d => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Bogota'}).format(d);
+function rangoPeriodo(pp) {
+  const hoy = fechaBogota(new Date()), d = new Date(hoy + 'T12:00:00');
+  const menos = n => fechaBogota(new Date(d.getTime() - n * 864e5));
+  if (pp === 'ayer') return [menos(1), menos(1)];
+  if (pp === 'semana') return [menos((d.getDay() + 6) % 7), hoy];
+  if (pp === 'mes') return [hoy.slice(0, 8) + '01', hoy];
+  if (pp === 'todo') return ['2020-01-01', hoy];
+  if (pp === 'otro') return [document.getElementById('contaDesde').value || hoy, document.getElementById('contaHasta').value || hoy];
+  return [hoy, hoy];
+}
+function elegirPeriodo(pp) {
+  periodoConta = pp;
+  document.querySelectorAll('#periodos button').forEach(b => b.classList.toggle('act', b.dataset.p === pp));
+  const otro = pp === 'otro'; document.getElementById('fechasConta').classList.toggle('hidden', !otro);
+  if (otro && !document.getElementById('contaDesde').value) { const [a, b] = rangoPeriodo('mes'); document.getElementById('contaDesde').value = a; document.getElementById('contaHasta').value = b; }
+  cargarContabilidad();
+}
+const fechaLarga = f => new Date(f + 'T12:00:00').toLocaleDateString('es-CO', {weekday: 'short', day: 'numeric', month: 'short'});
+const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b);
+async function cargarContabilidad() {
+  const [desde, hasta] = rangoPeriodo(periodoConta), cuerpo = document.getElementById('contaCuerpo');
+  try {
+    const c = await api(`/mi-negocio/contabilidad?desde=${desde}&hasta=${hasta}`);
+    const g = c.general, pe = g.total ? Math.round(c.efectivo.total * 100 / g.total) : 0;
+    const titulo = desde === hasta ? fechaLarga(desde) : `${fechaLarga(desde)} – ${fechaLarga(hasta)}`;
+    cuerpo.innerHTML = `
+      <div class="conta-total"><div class="et">Total ingresado · ${periodoConta === 'todo' ? 'desde el inicio' : esc(titulo)}</div>
+        <div class="v">${money(g.total)}</div>
+        <div class="sub"><span>${plural(g.pedidos, 'pedido', 'pedidos')}</span><span>Productos ${money(g.productos)}</span><span>Domicilios ${money(g.domicilios)}</span></div></div>
+      <div class="conta-dos">
+        <div class="conta-caja ef"><div class="et">💵 Efectivo</div><div class="v">${money(c.efectivo.total)}</div><small>${plural(c.efectivo.pedidos, 'pedido', 'pedidos')} · ${g.total ? pe : 0}%</small></div>
+        <div class="conta-caja tr"><div class="et">📲 Transferencias</div><div class="v">${money(c.transferencia.total)}</div><small>${plural(c.transferencia.pedidos, 'pedido', 'pedidos')} · ${g.total ? 100 - pe : 0}%</small></div>
+      </div>
+      ${g.total ? `<div class="barra"><div class="ef" style="width:${pe}%"></div><div class="tr" style="width:${100 - pe}%"></div></div>` : ''}
+      ${c.por_cobrar.pedidos || c.por_verificar.pedidos ? `<div class="aviso ambar" style="font-size:13px"><b>Todavía no cuenta:</b>
+        ${c.por_cobrar.pedidos ? `<br>💵 ${money(c.por_cobrar.total)} en efectivo por cobrar (${plural(c.por_cobrar.pedidos, 'pedido sin entregar', 'pedidos sin entregar')})` : ''}
+        ${c.por_verificar.pedidos ? `<br>📲 ${money(c.por_verificar.total)} en transferencias por verificar (${plural(c.por_verificar.pedidos, 'pedido', 'pedidos')})` : ''}</div>` : ''}
+      ${c.dias.length > 1 ? `<div class="sec-titulo">Por día</div><table class="tabla"><tr><th>Día</th><th class="n">Efectivo</th><th class="n">Transf.</th><th class="n">Total</th></tr>
+        ${c.dias.map(d => `<tr><td>${esc(fechaLarga(d.fecha))}</td><td class="n">${money(d.efectivo)}</td><td class="n">${money(d.transferencia)}</td><td class="n"><b>${money(d.total)}</b></td></tr>`).join('')}</table>` : ''}
+      ${c.productos.length ? `<div class="sec-titulo">Lo más vendido</div><table class="tabla"><tr><th>Producto</th><th class="n">Cant.</th><th class="n">Vendido</th></tr>
+        ${c.productos.map(x => `<tr><td>${esc(x.nombre)}</td><td class="n">${x.cantidad}</td><td class="n">${money(x.total)}</td></tr>`).join('')}</table>` : ''}
+      ${!g.total && !c.por_cobrar.pedidos && !c.por_verificar.pedidos ? '<p style="color:#888;margin:10px 0">No hay ingresos en este periodo.</p>' : ''}
+      <button class="btn-gris" style="margin-top:14px" onclick="descargarContabilidad()">⬇️ Descargar para Excel</button>
+      <p style="font-size:12px;color:#888;margin-top:10px">Cuentan como ingreso las transferencias confirmadas y el efectivo de pedidos entregados. Se toma la fecha en que se hizo el pedido.</p>`;
+  } catch (e) { cuerpo.innerHTML = `<div class="aviso rojo">${esc(e.message)}</div>`; }
+}
+async function descargarContabilidad() {
+  const [desde, hasta] = rangoPeriodo(periodoConta);
+  try {
+    const r = await fetch(`/api/mi-negocio/contabilidad.csv?desde=${desde}&hasta=${hasta}`, {headers: {Authorization: 'Bearer ' + token}});
+    if (!r.ok) throw new Error('No se pudo descargar. Intenta de nuevo.');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
+    a.download = `contabilidad-${desde}-a-${hasta}.csv`; document.body.appendChild(a); a.click(); a.remove();
+  } catch (e) { alert(e.message); }
+}
+
 // negocio: pedidos
 const ORDEN_ESTADO = {pendiente: 0, por_verificar: 0, confirmado: 1, rechazado: 2, entregado: 3};
 function renderPedidos(pedidos, primera) {
