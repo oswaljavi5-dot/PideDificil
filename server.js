@@ -10,6 +10,18 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_USER = (process.env.ADMIN_USER || 'admin').toLowerCase();
 const ADMIN_PASS = process.env.ADMIN_PASS || '';
 const DIAS_SESION = 30;
+// Zona donde se aceptan pedidos (centro de El Difícil). Se puede cambiar con variables en Render sin tocar el código.
+const ZONA = {
+  nombre: process.env.ZONA_NOMBRE || 'El Difícil',
+  lat: parseFloat(process.env.ZONA_LAT) || 9.8483,
+  lng: parseFloat(process.env.ZONA_LNG) || -74.2358,
+  radioKm: parseFloat(process.env.ZONA_RADIO_KM) || 5
+};
+function distanciaKm(lat1, lng1, lat2, lng2) {
+  const r = x => x * Math.PI / 180, R = 6371;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
 
 if (!process.env.DATABASE_URL) { console.error('Falta la variable DATABASE_URL'); process.exit(1); }
 const local = /localhost|127\.0\.0\.1|\/tmp|^postgres(ql)?:\/\/[^@]*@[^.]*\//.test(process.env.DATABASE_URL);
@@ -44,7 +56,9 @@ async function iniciarDB() {
       creado TIMESTAMPTZ NOT NULL DEFAULT now());
   `);
   await q(`ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS metodo_pago TEXT NOT NULL DEFAULT 'transferencia';
-           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS paga_con INT;`);
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS paga_con INT;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_lat DOUBLE PRECISION;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cliente_lng DOUBLE PRECISION;`);
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
 
@@ -143,6 +157,7 @@ function limitar(clave, max, ventanaMs) {
 }
 setInterval(() => { const t = Date.now(); for (const [k, v] of intentos) if (!v.some(x => t - x < 3600e3)) intentos.delete(k); }, 600e3).unref();
 
+app.get('/api/zona', (req, res) => res.json(ZONA));
 app.get('/api/salud', h(async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); }));
 
 // ---------- público ----------
@@ -193,6 +208,10 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (nombre.length < 2) err('Escribe tu nombre');
   if (tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
   if (dir.length < 5) err('Escribe tu dirección o barrio');
+  const lat = parseFloat(req.body.lat), lng = parseFloat(req.body.lng), precision = parseFloat(req.body.precision) || 0;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos tu ubicación para recibir el pedido. Activa la ubicación y vuelve a intentar.');
+  const dist = distanciaKm(lat, lng, ZONA.lat, ZONA.lng);
+  if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > ZONA.radioKm) err('No puedes hacer pedidos desde tu ubicación. PideDificil solo recibe pedidos dentro de ' + ZONA.nombre + '.', 403);
   const metodo = req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';
   if (metodo === 'transferencia' && !req.file) err('Sube la captura de pantalla de tu pago');
   let pedidos;
@@ -232,9 +251,9 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), n.domicilio, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar']);
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), n.domicilio, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng]);
     await cli.query('COMMIT');
     res.json({ codigo });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
@@ -318,7 +337,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, lat: o.cliente_lat, lng: o.cliente_lng }))
   });
 }));
 

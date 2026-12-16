@@ -131,6 +131,12 @@
   .toast-pedido b{font-size:17px;display:block}
   @keyframes latido{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
   .aviso-sonido{background:#FEF3C7;color:#92400E;border:none;border-radius:12px;padding:12px;width:100%;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:14px;text-align:left;font-family:inherit}
+  .ubic{text-align:center;padding:30px 10px 10px}
+  .ubic .ico{font-size:54px;line-height:1}
+  .ubic h2{margin:12px 0 8px}
+  .ubic p{font-size:14px;color:#4B5563;line-height:1.45;margin:6px 0}
+  .girando{display:inline-block;animation:gira 1.2s linear infinite}
+  @keyframes gira{to{transform:rotate(360deg)}}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -429,6 +435,47 @@ function actualizarCarrito() {
   document.getElementById('btnPedir').disabled = !items.length || !n;
 }
 
+// ---------- ubicación: solo se reciben pedidos dentro de El Difícil ----------
+let zona = {nombre: 'El Difícil', lat: 9.8483, lng: -74.2358, radioKm: 5}, ubicacion = null;
+api('/zona').then(z => zona = z).catch(() => {});
+function distanciaKm(lat1, lng1, lat2, lng2) {
+  const r = x => x * Math.PI / 180, R = 6371;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function pantallaUbicacion(ico, titulo, texto, conBoton) {
+  document.getElementById('checkoutCuerpo').innerHTML = `<div class="ubic"><div class="ico">${ico}</div><h2>${titulo}</h2>${texto}</div>
+    ${conBoton ? '<button class="btn-naranja" onclick="pedir()">Intentar de nuevo</button>' : ''}
+    <button class="btn-gris" onclick="cerrarOverlay('ovCheckout')">← Volver</button>`;
+  abrirOverlay('ovCheckout');
+}
+function leerUbicacion() {
+  return new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, {enableHighAccuracy: true, timeout: 20000, maximumAge: 60000}));
+}
+async function verificarUbicacion() {
+  ubicacion = null;
+  if (!navigator.geolocation) { pantallaUbicacion('📍', 'No podemos ver tu ubicación', '<p>Tu navegador no permite compartir la ubicación. Abre PideDificil en Chrome o Safari para hacer tu pedido.</p>', false); return false; }
+  pantallaUbicacion('<span class="girando">📍</span>', 'Verificando tu ubicación…', `<p>Solo recibimos pedidos dentro de ${esc(zona.nombre)}. Si tu celular te pregunta, toca <b>Permitir</b>.</p>`, false);
+  let pos;
+  try { pos = await leerUbicacion(); }
+  catch (e) {
+    if (e.code === 1) pantallaUbicacion('🔒', 'Necesitamos tu ubicación',
+      `<p>Para hacer pedidos tenemos que confirmar que estás en ${esc(zona.nombre)}.</p><p>Toca el <b>candado</b> o el ícono junto a la dirección de la página, entra a <b>Permisos</b> y activa <b>Ubicación</b>. Luego toca "Intentar de nuevo".</p>`, true);
+    else pantallaUbicacion('📡', 'No pudimos encontrar tu ubicación',
+      '<p>Revisa que el <b>GPS / Ubicación</b> de tu celular esté encendido y vuelve a intentar.</p>', true);
+    return false;
+  }
+  const {latitude: lat, longitude: lng, accuracy} = pos.coords;
+  const dist = distanciaKm(lat, lng, zona.lat, zona.lng);
+  if (dist - Math.min(accuracy || 0, 1000) / 1000 > zona.radioKm) {
+    pantallaUbicacion('🚫', 'No puedes hacer pedidos desde tu ubicación',
+      `<p>PideDificil solo recibe pedidos dentro de <b>${esc(zona.nombre)}</b>, y según tu ubicación estás a unos <b>${Math.round(dist)} km</b> del pueblo.</p><p>Puedes seguir viendo los menús, pero para pedir debes estar en ${esc(zona.nombre)}.</p>`, false);
+    return false;
+  }
+  ubicacion = {lat, lng, precision: Math.round(accuracy || 0)};
+  return true;
+}
+
 // ---------- pago con QR ----------
 let comprobanteBlob = null, pidiendo = false, metodoPago = null, totalCheckout = 0;
 async function pedir() {
@@ -446,6 +493,7 @@ async function pedir() {
     return alert('Se agotó o ya no está: ' + quitados.join(', ') + '. Lo quitamos de tu pedido, revísalo y vuelve a intentar.');
   }
   actualizarCarrito();
+  if (!(await verificarUbicacion())) return;
   comprobanteBlob = null;
   const c = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
   const sub = subtotalCarrito(), total = sub + n.domicilio;
@@ -527,6 +575,8 @@ async function enviarPedido(negocioId, total) {
     f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant}))));
     f.append('nombre', nombre); f.append('telefono', tel); f.append('direccion', dir); f.append('notas', v('cNotas'));
     f.append('total_esperado', total);
+    if (!ubicacion) throw new Error('Necesitamos tu ubicación. Cierra esta ventana y vuelve a tocar "Hacer pedido".');
+    f.append('lat', ubicacion.lat); f.append('lng', ubicacion.lng); f.append('precision', ubicacion.precision);
     f.append('metodo_pago', metodoPago);
     if (metodoPago === 'efectivo') f.append('paga_con', pagaCon);
     else f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
@@ -797,7 +847,7 @@ function renderPedidos(pedidos, primera) {
     return `<div class="pedido ${esNuevo(o) ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">${fechaCorta(o.creado)}</div>
       <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
-      <div class="lin">📍 ${esc(o.cliente_dir)}</div>
+      <div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>
       <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
       <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio</span><span>${money(o.domicilio)}</span></div></div>
       <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && o.estado !== 'entregado' && o.estado !== 'rechazado' ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>

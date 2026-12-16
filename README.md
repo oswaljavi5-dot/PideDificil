@@ -16,6 +16,8 @@ App de domicilios para El Difícil, Magdalena. Los clientes piden y eligen cómo
 | `DATABASE_URL` | Conexión a Postgres |
 | `ADMIN_PASS` | Clave del administrador (obligatoria para entrar al panel admin) |
 | `ADMIN_USER` | Usuario del administrador (por defecto `admin`) |
+| `ZONA_RADIO_KM` | Radio en km alrededor de El Difícil donde se aceptan pedidos (por defecto `5`) |
+| `ZONA_LAT`, `ZONA_LNG`, `ZONA_NOMBRE` | Centro y nombre de la zona (por defecto el centro de El Difícil) |
 
 ## Correr en tu computador
 
