@@ -229,6 +229,20 @@
     #zonaImpresion{display:block!important}
     #zonaImpresion .ticket{box-shadow:none;padding:0 1mm}
   }
+  /* Computador y tablet: contenido centrado y tarjetas de tamaño normal */
+  @media(min-width:700px){
+    header .top{max-width:1072px;margin:0 auto}
+    .buscador{max-width:1072px;margin:14px auto}
+    .cats{max-width:1100px;margin:0 auto}
+    #listaNegocios{max-width:1100px;margin:0 auto;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+    .negocio{transition:transform .15s,box-shadow .15s}
+    .negocio:hover{transform:translateY(-3px);box-shadow:0 8px 20px #0002}
+    .negocio img,.negocio .sinfoto{height:140px}
+    .volver{margin:12px max(12px, calc(50% - 380px))}
+    .detalle{max-width:760px;margin:14px auto}
+    .detalle>img,.detalle>.sinfoto{height:240px}
+    .pie{max-width:1100px;margin:0 auto}
+  }
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
