@@ -28,7 +28,7 @@
   .negocio{background:white;border-radius:18px;overflow:hidden;box-shadow:0 3px 12px #0001;cursor:pointer}
   .negocio.cerrado{opacity:.7} .negocio.cerrado img{filter:grayscale(.8)}
   .negocio img,.negocio .sinfoto{width:100%;height:120px;object-fit:cover;display:block}
-  .sinfoto{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:42px}
+  .sinfoto{background:#D1FAE5;display:flex!important;align-items:center;justify-content:center;font-size:42px}
   .negocio-body{padding:11px}
   .negocio-body h3{font-size:14px;line-height:1.2;min-height:34px}
   .negocio-body p{font-size:11px;color:#777;margin:5px 0}
@@ -168,6 +168,17 @@
   .tabla{width:100%;border-collapse:collapse;font-size:13px}
   .tabla th{text-align:left;color:#6B7280;font-weight:600;font-size:12px;padding:6px 4px;border-bottom:1px solid #E5E7EB}
   .tabla td{padding:8px 4px;border-bottom:1px solid #F3F4F6} .tabla td.n,.tabla th.n{text-align:right;white-space:nowrap}
+  .res-busqueda{grid-column:1/-1}
+  .res-titulo{font-size:13px;font-weight:700;color:#374151;margin:2px 2px 8px}
+  .res-prod{display:flex;gap:10px;align-items:center;background:white;border-radius:14px;padding:10px;margin-bottom:8px;box-shadow:0 2px 8px #0001;cursor:pointer}
+  .res-prod.cerrado{opacity:.6}
+  .res-prod img,.res-prod .mini{width:56px;height:56px;border-radius:10px;object-fit:cover;flex-shrink:0}
+  .res-prod .txt{flex:1;min-width:0} .res-prod .nom{font-weight:600;font-size:14px}
+  .res-prod .de{font-size:12px;color:#6B7280;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .res-prod .pr{color:var(--verde);font-weight:700;white-space:nowrap}
+  mark{background:#FEF08A;color:inherit;border-radius:3px;padding:0 1px}
+  .item.resaltado{background:#ECFDF5;border-radius:12px;box-shadow:0 0 0 2px var(--verde);transition:background 1s}
+  .limpiar{border:none;background:#E5E7EB;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:13px;color:#374151;display:none}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -177,7 +188,7 @@
   <div class="top"><div><h1>🍔 Pide<span>Dificil</span></h1><p>El Difícil, Magdalena • Domicilio rápido</p></div>
   <div class="botones"><button class="btn-admin" onclick="abrirSeguimiento()">📦 Mi pedido</button><button class="btn-admin" onclick="irPanel()">👤 Soy Negocio / Admin</button></div></div>
 </header>
-<div class="buscador">🔍 <input id="buscador" placeholder="Busca hamburguesas, perros, pizzas..." oninput="filtrar()"></div>
+<div class="buscador">🔍 <input id="buscador" type="text" placeholder="Busca un plato o un negocio: salchipapa, pizza…" oninput="filtrar()" enterkeyhint="search"><button class="limpiar" id="btnLimpiar" onclick="limpiarBusqueda()" aria-label="Borrar búsqueda">✕</button></div>
 <div class="cats" id="cats"></div>
 <button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
 <div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
@@ -450,21 +461,62 @@ async function cargarNegocios() {
   catch (e) { document.getElementById('listaNegocios').innerHTML = '<p class="vacio">No pudimos cargar los negocios. Si pasó un rato sin visitas, el servidor puede estar despertando. <a href="#" onclick="cargarNegocios();return false">Reintentar</a></p>'; }
 }
 const portada = n => n.img ? `<img src="${esc(n.img)}" alt="${esc(n.nombre)}" loading="lazy">` : `<div class="sinfoto">${icono(n.categoria)}</div>`;
+// Búsqueda: sin importar tildes ni mayúsculas; todas las palabras deben aparecer.
+const normalizar = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const palabras = () => normalizar(textoBusqueda).split(/\s+/).filter(Boolean);
+const coincide = (texto, ps) => { const t = normalizar(texto); return ps.every(w => t.includes(w)); };
+function resaltar(texto, ps) {
+  const t = normalizar(texto);
+  const rangos = [];
+  ps.forEach(w => { let i = t.indexOf(w); while (i >= 0 && w) { rangos.push([i, i + w.length]); i = t.indexOf(w, i + w.length); } });
+  if (!rangos.length) return esc(texto);
+  rangos.sort((a, b) => b[0] - a[0]);
+  let r = String(texto);
+  const marcas = [];
+  rangos.forEach(([a, b]) => { if (!marcas.some(([x, y]) => a < y && b > x)) marcas.push([a, b]); });
+  marcas.sort((a, b) => a[0] - b[0]);
+  let out = '', pos = 0;
+  marcas.forEach(([a, b]) => { out += esc(r.slice(pos, a)) + '<mark>' + esc(r.slice(a, b)) + '</mark>'; pos = b; });
+  return out + esc(r.slice(pos));
+}
+function buscarProductos(ps) {
+  const res = [];
+  negocios.forEach(n => {
+    if (categoriaActual !== 'Todo' && n.categoria !== categoriaActual) return;
+    const abierto = estado(n).abierto;
+    n.productos.forEach(p => {
+      if (!coincide([p.nombre, p.descripcion, p.seccion, n.nombre, n.categoria].join(' '), ps)) return;
+      if (!ps.some(w => coincide([p.nombre, p.descripcion, p.seccion].join(' '), [w]))) return; // al menos una palabra debe estar en el producto
+      res.push({n, p, abierto, enNombre: coincide(p.nombre, ps)});
+    });
+  });
+  return res.sort((a, b) => (b.abierto - a.abierto) || (a.p.agotado - b.p.agotado) || (b.enNombre - a.enNombre) || a.p.precio - b.p.precio).slice(0, 40);
+}
 function renderNegocios() {
   renderCats();
+  const ps = palabras();
+  const negocioCoincide = n => !ps.length || coincide(n.nombre + ' ' + n.categoria, ps) || n.productos.some(p => coincide([p.nombre, p.descripcion, p.seccion, n.nombre].join(' '), ps));
   const lista = negocios
-    .filter(n => (categoriaActual === 'Todo' || n.categoria === categoriaActual) && (!textoBusqueda || n.nombre.toLowerCase().includes(textoBusqueda)))
+    .filter(n => (categoriaActual === 'Todo' || n.categoria === categoriaActual) && negocioCoincide(n))
     .map(n => ({n, e: estado(n)})).sort((a, b) => b.e.abierto - a.e.abierto);
-  document.getElementById('listaNegocios').innerHTML = lista.length
+  const prods = ps.length ? buscarProductos(ps) : [];
+  const bloqueProductos = !ps.length ? '' : `<div class="res-busqueda">${prods.length ? `<div class="res-titulo">🍽️ Productos (${prods.length})</div>` +
+    prods.map(({n, p, abierto}) => `<div class="res-prod ${abierto && !p.agotado ? '' : 'cerrado'}" onclick="abrirNegocio('${esc(n.id)}', ${p.id})">
+      ${p.img ? `<img src="${esc(p.img)}" alt="" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}
+      <div class="txt"><div class="nom">${resaltar(p.nombre, ps)}</div><div class="de">en <b>${esc(n.nombre)}</b>${p.agotado ? ' · Agotado' : !abierto ? ' · Cerrado' : ''}${p.descripcion ? ' · ' + resaltar(p.descripcion, ps) : ''}</div></div>
+      <div class="pr">${money(p.precio)}</div></div>`).join('')
+    : `<div class="res-titulo" style="font-weight:400;color:#6B7280">No encontramos productos con "${esc(textoBusqueda)}".</div>`}
+    ${lista.length ? `<div class="res-titulo" style="margin-top:12px">🏪 Negocios (${lista.length})</div>` : ''}</div>`;
+  document.getElementById('listaNegocios').innerHTML = bloqueProductos + (lista.length
     ? lista.map(({n, e}) => `<div class="negocio ${e.abierto ? '' : 'cerrado'}" onclick="abrirNegocio('${esc(n.id)}')">${portada(n)}<div class="negocio-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p>${textoDomicilio(n)}</p><span class="badge">${esc(n.categoria.toUpperCase())}</span></div></div>`).join('')
-    : `<p class="vacio">${negocios.length ? 'No hay negocios con ese filtro' : 'Aún no hay negocios registrados. ¿Tienes un negocio? Toca "Soy Negocio / Admin" arriba.'}</p>`;
+    : (ps.length ? '' : `<p class="vacio">${negocios.length ? 'No hay negocios con ese filtro' : 'Aún no hay negocios registrados. ¿Tienes un negocio? Toca "Soy Negocio / Admin" arriba.'}</p>`));
 }
 function agruparSecciones(productos) {
   const orden = [], mapa = {};
   productos.forEach(p => { const s = p.seccion || ''; if (!mapa[s]) { mapa[s] = []; orden.push(s); } mapa[s].push(p); });
   return orden.sort((a, b) => (b === '') - (a === '')).map(s => ({seccion: s, items: mapa[s]}));
 }
-function abrirNegocio(id) {
+function abrirNegocio(id, productoId) {
   negocioActual = buscarNegocio(id);
   const n = negocioActual, e = estado(n);
   document.getElementById('listaNegocios').style.display = 'none';
@@ -473,13 +525,23 @@ function abrirNegocio(id) {
   const prods = grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Menú')}</div>` : '') +
     g.items.map(p => {
       const bloqueado = !e.abierto || p.agotado;
-      return `<div class="item ${p.agotado ? 'agotado' : ''}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
+      return `<div class="item ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
     }).join('')).join('');
   document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">${textoDomicilio(n)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
+  if (productoId) setTimeout(() => {
+    const el = document.getElementById('prod-' + productoId); if (!el) return;
+    el.scrollIntoView({behavior: 'smooth', block: 'center'}); el.classList.add('resaltado');
+    setTimeout(() => el.classList.remove('resaltado'), 2500);
+  }, 150);
 }
 function volver() { document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
-function filtrar() { textoBusqueda = document.getElementById('buscador').value.toLowerCase(); renderNegocios(); }
+function filtrar() {
+  textoBusqueda = document.getElementById('buscador').value.trim();
+  document.getElementById('btnLimpiar').style.display = textoBusqueda ? 'block' : 'none';
+  if (negocioActual) volver(); else renderNegocios();
+}
+function limpiarBusqueda() { document.getElementById('buscador').value = ''; filtrar(); document.getElementById('buscador').focus(); }
 function filtrarCat(cat) { categoriaActual = cat; renderNegocios(); }
 
 function agregar(pid) {
