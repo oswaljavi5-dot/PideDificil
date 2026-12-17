@@ -179,6 +179,12 @@
   mark{background:#FEF08A;color:inherit;border-radius:3px;padding:0 1px}
   .item.resaltado{background:#ECFDF5;border-radius:12px;box-shadow:0 0 0 2px var(--verde);transition:background 1s}
   .limpiar{border:none;background:#E5E7EB;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:13px;color:#374151;display:none}
+  .compartir{background:white;border:1px solid #D1D5DB;border-radius:20px;padding:7px 14px;font-size:13px;cursor:pointer;font-family:inherit;margin:4px 0 2px}
+  .enlace-caja{background:#ECFDF5;border:1px dashed var(--verde);border-radius:12px;padding:12px;font-size:15px;font-weight:700;color:var(--verde-oscuro);word-break:break-all;margin:6px 0}
+  .botones-enlace{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .botones-enlace .btn-gris,.botones-enlace .btn-wa{margin-top:0;font-size:13px;padding:10px 6px}
+  .prefijo{display:flex;align-items:center;gap:0} .prefijo span{font-size:13px;color:#6B7280;white-space:nowrap;margin-right:4px}
+  .aviso-flotante{position:fixed;bottom:170px;left:50%;transform:translateX(-50%);background:#111827;color:white;padding:10px 16px;border-radius:20px;font-size:13px;z-index:90;display:none}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -218,6 +224,7 @@
   <div class="chips-eta"><button onclick="confirmarEnCamino(10)">10 min</button><button onclick="confirmarEnCamino(15)">15 min</button><button onclick="confirmarEnCamino(20)">20 min</button><button onclick="confirmarEnCamino(30)">30 min</button><button onclick="confirmarEnCamino(45)">45 min</button><button onclick="confirmarEnCamino(60)">60 min</button></div>
   <button class="btn-gris" onclick="confirmarEnCamino(null)">Enviar sin tiempo</button></div></div>
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
+<div class="aviso-flotante" id="avisoFlotante"></div>
 <div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b>🛵 ¡Pedido nuevo!</b><span id="toastTexto"></span></div>
 <!-- Visor de imágenes -->
 <div class="overlay" id="ovImagen" onclick="cerrarOverlay('ovImagen')"><button class="cerrar" style="position:fixed" onclick="cerrarOverlay('ovImagen')" aria-label="Cerrar">×</button><img id="visorImg" class="visor" alt=""></div>
@@ -297,6 +304,18 @@
       <div id="pushMsg" class="msg"></div>
       <p style="font-size:12px;color:#6B7280;margin-top:10px;line-height:1.45">Si tienes un celular <b>Xiaomi, Huawei, Oppo o Samsung</b> y no te llegan con la pantalla bloqueada: entra a Ajustes → Aplicaciones → Chrome → Batería y elige <b>Sin restricciones</b>.</p></div>
 
+    <div class="card-panel"><h2>🔗 Tu enlace</h2>
+      <p style="font-size:13px;color:#666">Compártelo en tu estado de WhatsApp, Instagram o Facebook. Quien lo abra entra directo a tu menú.</p>
+      <div class="enlace-caja" id="enlaceActual"></div>
+      <div class="botones-enlace">
+        <button class="btn-gris" onclick="copiarMiEnlace()">📋 Copiar</button>
+        <a class="btn-wa" id="enlaceWa" target="_blank" rel="noopener">WhatsApp</a>
+      </div>
+      <label style="margin-top:12px">Cambiar enlace</label>
+      <div class="prefijo"><span id="prefijoEnlace"></span><input id="nuevoEnlace" maxlength="40" autocapitalize="none" placeholder="mi-negocio"></div>
+      <div id="enlaceMsg" class="msg"></div>
+      <button class="btn-gris" onclick="guardarEnlace()">Guardar enlace</button></div>
+
     <div class="card-panel"><h2>💳 Código QR de pago</h2>
       <p style="font-size:13px;color:#666">Sube el QR de tu Nequi, Bancolombia, Bre-B u otra cuenta. Los clientes que elijan transferencia lo verán al pagar y te mandarán la captura del comprobante. Si no lo subes, solo podrán pagarte en efectivo.</p>
       <div id="qrActual"></div>
@@ -366,7 +385,7 @@ const ORDEN_CHIPS = [{d:1,t:'L'},{d:2,t:'M'},{d:3,t:'X'},{d:4,t:'J'},{d:5,t:'V'}
 const ICONOS = {Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
 const icono = c => ICONOS[c] || '🍽️';
 const CATS_BASE = ['Hamburguesas','Salchipapas','Pizzas','Perros'];
-const TITULO_BASE = document.title;
+const TITULO_BASE = 'PideDificil - El Difícil';
 const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/Bogota', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
 let token = localStorage.getItem('pide_token') || null;
@@ -457,8 +476,40 @@ function renderCats() {
     `<button class="${c === categoriaActual ? 'act' : ''}" data-c="${esc(c)}" onclick="filtrarCat(this.dataset.c)">${c === 'Todo' ? '' : icono(c) + ' '}${esc(c)}</button>`).join('');
 }
 async function cargarNegocios() {
-  try { negocios = await api('/negocios'); renderNegocios(); }
+  try { negocios = await api('/negocios'); renderNegocios(); abrirDesdeEnlace(); }
   catch (e) { document.getElementById('listaNegocios').innerHTML = '<p class="vacio">No pudimos cargar los negocios. Si pasó un rato sin visitas, el servidor puede estar despertando. <a href="#" onclick="cargarNegocios();return false">Reintentar</a></p>'; }
+}
+// Enlace directo: pidedificil.online/nombre-del-negocio
+const enlaceDe = n => location.origin + '/' + n.enlace;
+const negocioPorEnlace = e => negocios.find(n => n.enlace === e);
+let enlaceRevisado = false;
+function abrirDesdeEnlace() {
+  if (enlaceRevisado) return; enlaceRevisado = true;
+  let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
+  if (!ruta) return;
+  const n = negocioPorEnlace(ruta);
+  // Entró directo por el enlace: "Volver" lo lleva a la lista de negocios, no fuera de la app
+  if (n) { history.replaceState({directo: true}, '', '/' + n.enlace); abrirNegocio(n.id, null, true); }
+  else history.replaceState(null, '', '/');
+}
+window.addEventListener('popstate', () => {
+  let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
+  const n = ruta && negocioPorEnlace(ruta);
+  if (n) abrirNegocio(n.id, null, true); else if (negocioActual) cerrarDetalle();
+});
+function avisoCorto(t) {
+  const el = document.getElementById('avisoFlotante'); el.textContent = t; el.style.display = 'block';
+  clearTimeout(el._t); el._t = setTimeout(() => el.style.display = 'none', 2200);
+}
+async function copiarTexto(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (x) {} a.remove(); return ok; }
+}
+async function compartirNegocio(id) {
+  const n = buscarNegocio(id); if (!n) return;
+  const url = enlaceDe(n), texto = `Mira el menú de ${n.nombre} y pide a domicilio en PideDificil 🛵`;
+  if (navigator.share) { try { await navigator.share({title: n.nombre, text: texto, url}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  avisoCorto(await copiarTexto(url) ? '🔗 Enlace copiado' : url);
 }
 const portada = n => n.img ? `<img src="${esc(n.img)}" alt="${esc(n.nombre)}" loading="lazy">` : `<div class="sinfoto">${icono(n.categoria)}</div>`;
 // Búsqueda: sin importar tildes ni mayúsculas; todas las palabras deben aparecer.
@@ -516,8 +567,11 @@ function agruparSecciones(productos) {
   productos.forEach(p => { const s = p.seccion || ''; if (!mapa[s]) { mapa[s] = []; orden.push(s); } mapa[s].push(p); });
   return orden.sort((a, b) => (b === '') - (a === '')).map(s => ({seccion: s, items: mapa[s]}));
 }
-function abrirNegocio(id, productoId) {
+function abrirNegocio(id, productoId, desdeHistorial) {
   negocioActual = buscarNegocio(id);
+  if (!negocioActual) return;
+  if (!desdeHistorial && negocioActual.enlace && location.pathname !== '/' + negocioActual.enlace) history.pushState({n: negocioActual.id}, '', '/' + negocioActual.enlace);
+  document.title = negocioActual.nombre + ' · PideDificil';
   const n = negocioActual, e = estado(n);
   document.getElementById('listaNegocios').style.display = 'none';
   document.getElementById('btnVolver').style.display = 'block';
@@ -527,7 +581,7 @@ function abrirNegocio(id, productoId) {
       const bloqueado = !e.abierto || p.agotado;
       return `<div class="item ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
     }).join('')).join('');
-  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">${textoDomicilio(n)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
+  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${n.enlace ? `<button class="compartir" onclick="compartirNegocio('${esc(n.id)}')">🔗 Compartir este negocio</button>` : ''}${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">${textoDomicilio(n)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
   if (productoId) setTimeout(() => {
     const el = document.getElementById('prod-' + productoId); if (!el) return;
@@ -535,11 +589,18 @@ function abrirNegocio(id, productoId) {
     setTimeout(() => el.classList.remove('resaltado'), 2500);
   }, 150);
 }
-function volver() { document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
+function volver() {
+  if (history.state && history.state.n) { history.back(); return; }   // vuelve con el historial; popstate cierra el detalle
+  cerrarDetalle();
+}
+function cerrarDetalle() {
+  if (location.pathname !== '/') history.replaceState(null, '', '/');
+  document.title = TITULO_BASE;
+  document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
 function filtrar() {
   textoBusqueda = document.getElementById('buscador').value.trim();
   document.getElementById('btnLimpiar').style.display = textoBusqueda ? 'block' : 'none';
-  if (negocioActual) volver(); else renderNegocios();
+  if (negocioActual) cerrarDetalle(); else renderNegocios();
 }
 function limpiarBusqueda() { document.getElementById('buscador').value = ''; filtrar(); document.getElementById('buscador').focus(); }
 function filtrarCat(cat) { categoriaActual = cat; renderNegocios(); }
@@ -1078,8 +1139,27 @@ async function eliminarNegocio(id) {
 }
 
 // negocio: datos generales
+function pintarEnlace(n) {
+  const url = location.origin + '/' + n.enlace;
+  document.getElementById('enlaceActual').textContent = url.replace(/^https?:\/\//, '');
+  document.getElementById('prefijoEnlace').textContent = location.host + '/';
+  document.getElementById('nuevoEnlace').value = n.enlace || '';
+  document.getElementById('enlaceWa').href = 'https://wa.me/?text=' + encodeURIComponent(`🛵 Pide a domicilio en ${n.nombre}. Mira nuestro menú aquí: ${url}`);
+}
+async function copiarMiEnlace() {
+  if (!datosNegocio) return;
+  mostrar('enlaceMsg', await copiarTexto(location.origin + '/' + datosNegocio.enlace) ? 'Enlace copiado' : 'No se pudo copiar, cópialo a mano', 'ok');
+}
+async function guardarEnlace() {
+  const v = document.getElementById('nuevoEnlace').value.trim();
+  if (datosNegocio && v === datosNegocio.enlace) return mostrar('enlaceMsg', 'Ese ya es tu enlace', 'ok');
+  if (datosNegocio && !confirm('Si cambias el enlace, el anterior deja de funcionar. ¿Continuar?')) return;
+  try { const r = await api('/mi-negocio/enlace', {method: 'PUT', body: {enlace: v}}); await renderNegocioPanel(false); mostrar('enlaceMsg', 'Listo, tu enlace ahora es ' + location.host + '/' + r.enlace, 'ok'); }
+  catch (e) { mostrar('enlaceMsg', e.message); }
+}
 async function renderNegocioPanel(cargarForm) {
   const n = await api('/mi-negocio'); datosNegocio = n;
+  if (n.enlace) pintarEnlace(n);
   const h = n.horario, e = estado(n);
   document.getElementById('tituloNegocio').textContent = n.nombre;
   document.getElementById('infoNegocio').textContent = `Usuario: ${n.usuario} • WhatsApp: ${n.whatsapp} • ${n.categoria}`;

@@ -4,6 +4,7 @@ const express = require('express');
 const multer = require('multer');
 const crypto = require('crypto');
 const path = require('path');
+const fs = require('fs');
 const { Pool } = require('pg');
 const webpush = require('web-push');
 
@@ -83,8 +84,27 @@ async function iniciarDB() {
              UNIQUE (pedido_id, endpoint));
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS eta_min INT;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS en_camino_at TIMESTAMPTZ;`);
+  await q(`ALTER TABLE negocios ADD COLUMN IF NOT EXISTS enlace TEXT UNIQUE`);
+  const sinEnlace = await q('SELECT id, nombre FROM negocios WHERE enlace IS NULL ORDER BY id');
+  for (const n of sinEnlace.rows) await q('UPDATE negocios SET enlace=$1 WHERE id=$2', [await enlaceLibre(n.nombre), n.id]);
   await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
+}
+
+// ---------- enlace directo de cada negocio (pidedificil.online/nombre-del-negocio) ----------
+const RESERVADOS = new Set(['api', 'img', 'sw.js', 'manifest.json', 'icono-192.png', 'icono-512.png', 'admin', 'panel', 'pedido', 'pedidos',
+  'negocio', 'negocios', 'login', 'salud', 'ayuda', 'terminos', 'privacidad', 'buscar', 'carrito', 'pidedificil']);
+const aEnlace = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+const enlaceValido = e => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(e) && e.length >= 3 && e.length <= 40 && !RESERVADOS.has(e);
+async function enlaceLibre(nombre, exceptoId = 0) {
+  let base = aEnlace(nombre); if (base.length < 3 || RESERVADOS.has(base)) base = (base + '-negocio').replace(/^-/, '');
+  for (let i = 1; i < 500; i++) {
+    const e = i === 1 ? base : `${base.slice(0, 36)}-${i}`;
+    const r = await q('SELECT 1 FROM negocios WHERE enlace=$1 AND id<>$2', [e, exceptoId]);
+    if (!r.rows.length) return e;
+  }
+  return base + '-' + Date.now().toString(36);
 }
 
 // ---------- notificaciones push ----------
@@ -232,7 +252,7 @@ app.get('/api/negocios', h(async (req, res) => {
   ]);
   res.json(ns.rows.map(n => ({
     id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio,
-    por_km: n.lat != null ? n.por_km : 0, lat: n.lat, lng: n.lng,
+    por_km: n.lat != null ? n.por_km : 0, lat: n.lat, lng: n.lng, enlace: n.enlace,
     horario: n.horario, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: ps.rows.filter(p => p.negocio_id === n.id).map(productoPublico)
   })));
@@ -386,8 +406,8 @@ app.post('/api/admin/negocios', soloAdmin, conArchivo('img'), h(async (req, res)
   const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1', [usuario]);
   if (ex.rows.length) err('Ya existe un negocio con ese usuario');
   const imgId = await guardarImagen(req.file);
-  const r = await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId]);
+  const r = await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre)]);
   res.json({ id: r.rows[0].id });
 }));
 
@@ -413,7 +433,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
   const n = nr.rows[0];
   if (!n) err('Tu negocio ya no existe', 401);
   res.json({
-    id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria,
+    id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria, enlace: n.enlace,
     horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, por_km: n.por_km, lat: n.lat, lng: n.lng, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
@@ -503,6 +523,15 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
     rechazado: [o.metodo_pago === 'efectivo' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
   };
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
+}));
+
+app.put('/api/mi-negocio/enlace', soloNegocio, h(async (req, res) => {
+  const e = aEnlace(req.body && req.body.enlace);
+  if (!enlaceValido(e)) err(RESERVADOS.has(e) ? 'Ese enlace está reservado, elige otro' : 'El enlace debe tener entre 3 y 40 letras o números');
+  const ex = await q('SELECT 1 FROM negocios WHERE enlace=$1 AND id<>$2', [e, req.negocioId]);
+  if (ex.rows.length) err('Ese enlace ya lo usa otro negocio');
+  await q('UPDATE negocios SET enlace=$1 WHERE id=$2', [e, req.negocioId]);
+  res.json({ ok: true, enlace: e });
 }));
 
 // ---------- suscripciones push ----------
@@ -633,8 +662,31 @@ app.get(['/manifest.json', '/icono-192.png', '/icono-512.png'], (req, res) => {
   res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, req.path.slice(1)));
 });
 app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(__dirname, 'sw.js')); });
-// Solo se entrega index.html (nunca server.js ni otros archivos del repo)
-app.use((req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });
+// Solo se entrega index.html (nunca server.js ni otros archivos del repo).
+// Para el enlace de un negocio se agregan etiquetas de vista previa (WhatsApp, Facebook) con su nombre y foto.
+const PAGINA = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const escHtml = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+app.use(h(async (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  let titulo = 'PideDificil · Domicilios en ' + ZONA.nombre, desc = 'Pide comida y más a domicilio en ' + ZONA.nombre + '. Paga en efectivo o por transferencia.';
+  let imagen = base + '/icono-512.png', url = base + '/';
+  let slug = ''; try { slug = decodeURIComponent(req.path.slice(1)).toLowerCase(); } catch (e) {}
+  if (req.method === 'GET' && slug && /^[a-z0-9-]{3,40}$/.test(slug)) {
+    const r = await q('SELECT nombre, categoria, img_id, enlace FROM negocios WHERE enlace=$1', [slug]);
+    const n = r.rows[0];
+    if (n) {
+      titulo = `${n.nombre} · PideDificil`; desc = `Mira el menú de ${n.nombre} (${n.categoria}) y pide a domicilio en ${ZONA.nombre}.`;
+      if (n.img_id) imagen = base + '/img/' + n.img_id; url = base + '/' + n.enlace;
+    }
+  }
+  const meta = `<title>${escHtml(titulo)}</title>
+<meta name="description" content="${escHtml(desc)}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PideDificil">
+<meta property="og:title" content="${escHtml(titulo)}"><meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:image" content="${escHtml(imagen)}"><meta property="og:url" content="${escHtml(url)}">
+<meta name="twitter:card" content="summary_large_image">`;
+  res.set('Cache-Control', 'no-cache').type('html').send(PAGINA.replace('<title>PideDificil - El Difícil</title>', meta));
+}));
 app.use((e, req, res, next) => {
   if (e instanceof ErrorApp) return res.status(e.status).json({ error: e.message });
   if (e.type === 'entity.parse.failed') return res.status(400).json({ error: 'Datos no válidos' });
