@@ -199,6 +199,23 @@
   .acepto{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#374151;margin:12px 0 4px;line-height:1.4}
   .acepto input{width:18px;height:18px;margin-top:1px;flex-shrink:0}
   .acepto a{color:var(--verde-oscuro);text-decoration:underline;cursor:pointer}
+  /* comanda */
+  .comanda-ops{display:flex;gap:6px;margin:6px 0 10px} .comanda-ops button{flex:1}
+  .vista-ticket{background:#F3F4F6;border-radius:12px;padding:14px 8px;display:flex;justify-content:center;max-height:52vh;overflow:auto}
+  .ticket{background:white;color:#000;font-family:'Courier New',Courier,monospace;padding:10px 8px;box-shadow:0 2px 10px #0002;line-height:1.3}
+  .ticket.p58{width:48mm;font-size:11px} .ticket.p80{width:72mm;font-size:12px} .ticket.pcarta{width:100%;max-width:14cm;font-size:14px}
+  .ticket .c{text-align:center} .ticket .g{font-size:1.5em;font-weight:900} .ticket .m{font-size:1.2em;font-weight:800}
+  .ticket .lin{border-top:1px dashed #000;margin:6px 0}
+  .ticket .fila-t{display:flex;justify-content:space-between;gap:6px} .ticket .fila-t span:last-child{white-space:nowrap}
+  .ticket .item-c{font-size:1.3em;font-weight:800;margin:4px 0}
+  .ticket .nota{border:2px solid #000;padding:4px;margin:6px 0;font-weight:800}
+  #zonaImpresion{display:none}
+  @media print {
+    body > *:not(#zonaImpresion){display:none!important}
+    body{background:white!important;padding:0!important}
+    #zonaImpresion{display:block!important}
+    #zonaImpresion .ticket{box-shadow:none;padding:0 1mm}
+  }
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -240,6 +257,23 @@
   <button class="btn-gris" onclick="confirmarEnCamino(null)">Enviar sin tiempo</button></div></div>
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="aviso-flotante" id="avisoFlotante"></div>
+<div class="overlay" id="ovComanda"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovComanda')" aria-label="Cerrar">×</button>
+  <h2>🖨️ Comanda</h2>
+  <div class="metodos" id="modosComanda" style="margin-top:4px">
+    <button type="button" class="metodo" data-mc="cocina" onclick="cambiarComanda('cocina')">👨‍🍳 Cocina<small>Productos y notas, sin precios</small></button>
+    <button type="button" class="metodo" data-mc="completo" onclick="cambiarComanda('completo')">🧾 Ticket completo<small>Cliente, precios y pago</small></button>
+  </div>
+  <label>Papel</label>
+  <select id="papelComanda" class="campo" onchange="cambiarPapel(this.value)"><option value="58">Impresora térmica 58 mm</option><option value="80">Impresora térmica 80 mm</option><option value="carta">Hoja carta / A4</option></select>
+  <div class="vista-ticket"><div id="vistaTicket"></div></div>
+  <button class="btn-naranja" onclick="imprimirComanda()">🖨️ Imprimir</button>
+  <div class="comanda-ops">
+    <a class="btn-wa" id="comandaWa" target="_blank" rel="noopener" style="flex:1;margin-top:8px;font-size:14px">WhatsApp</a>
+    <button class="btn-gris" style="margin-top:8px" onclick="compartirComanda()">📤 Compartir</button>
+    <button class="btn-gris" style="margin-top:8px" onclick="copiarComanda()">📋 Copiar</button>
+  </div>
+  <div id="comandaMsg" class="msg"></div>
+</div></div>
 <div class="overlay" id="ovEditar"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovEditar')" aria-label="Cerrar">×</button><div id="editarCuerpo"></div></div></div>
 <div class="overlay" id="ovLegal"><div class="hoja legal"><button class="cerrar" onclick="cerrarLegal()" aria-label="Cerrar">×</button><div id="legalCuerpo"></div>
   <button class="btn-gris" style="margin-top:18px" onclick="cerrarLegal()">Cerrar</button></div></div>
@@ -1620,6 +1654,86 @@ async function descargarContabilidad() {
 
 // negocio: pedidos
 const ORDEN_ESTADO = {pendiente: 0, por_verificar: 0, confirmado: 1, en_camino: 1, rechazado: 2, entregado: 3};
+// ---------- comanda: imprimir o compartir el pedido ----------
+let comandaPedido = null, modoComanda = localStorage.getItem('pide_comanda_modo') || 'cocina', papelComanda = localStorage.getItem('pide_comanda_papel') || '58';
+const fechaHora = f => new Date(f).toLocaleString('es-CO', {timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
+function datosComanda(o) {
+  const productos = o.items.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  const pago = o.metodo_pago === 'efectivo'
+    ? 'EFECTIVO' + (o.paga_con ? ` · paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}` : '')
+    : 'TRANSFERENCIA · ' + (o.estado === 'por_verificar' ? 'POR VERIFICAR' : o.estado === 'rechazado' ? 'RECHAZADO' : 'PAGO CONFIRMADO');
+  return {productos, pago, negocio: datosNegocio ? datosNegocio.nombre : 'PideDificil', llega: horaLlegada(o)};
+}
+function htmlComanda(o, modo, papel) {
+  const d = datosComanda(o);
+  const items = o.items.map(i => modo === 'cocina'
+    ? `<div class="item-c">${i.cantidad} x ${esc(i.nombre)}</div>`
+    : `<div class="fila-t"><span>${i.cantidad} x ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('');
+  const nota = o.notas ? `<div class="nota">NOTA: ${esc(o.notas)}</div>` : '';
+  if (modo === 'cocina') return `<div class="ticket p${papel}">
+    <div class="c g">COMANDA</div><div class="c">${esc(d.negocio)}</div>
+    <div class="lin"></div><div class="c m">Pedido ${esc(o.codigo)}</div><div class="c">${esc(fechaHora(o.creado))}</div>
+    <div class="lin"></div>${items}${nota}
+    <div class="lin"></div><div>Para: <b>${esc(o.cliente_nombre)}</b></div><div><b>DOMICILIO</b>${d.llega ? ' · llega ~' + esc(d.llega) : ''}</div></div>`;
+  return `<div class="ticket p${papel}">
+    <div class="c m">${esc(d.negocio)}</div><div class="c">Pedido ${esc(o.codigo)} · ${esc(fechaHora(o.creado))}</div>
+    <div class="lin"></div>
+    <div><b>Cliente:</b> ${esc(o.cliente_nombre)}</div><div><b>Cel:</b> ${esc(o.cliente_tel)}</div><div><b>Dir:</b> ${esc(o.cliente_dir)}</div>
+    <div class="lin"></div>${items}${nota}
+    <div class="lin"></div>
+    <div class="fila-t"><span>Productos</span><span>${money(d.productos)}</span></div>
+    <div class="fila-t"><span>Domicilio${o.distancia_km != null ? ' (' + String(o.distancia_km).replace('.', ',') + ' km)' : ''}</span><span>${money(o.domicilio)}</span></div>
+    <div class="fila-t m"><span>TOTAL</span><span>${money(o.total)}</span></div>
+    <div class="lin"></div><div><b>Pago:</b> ${esc(d.pago)}</div>${d.llega ? `<div><b>Llega:</b> ~${esc(d.llega)}</div>` : ''}
+    <div class="lin"></div><div class="c">¡Gracias por pedir en PideDificil!</div></div>`;
+}
+function textoComanda(o, modo) {
+  const d = datosComanda(o), L = [];
+  if (modo === 'cocina') {
+    L.push('*COMANDA · ' + d.negocio + '*', 'Pedido *' + o.codigo + '* · ' + fechaHora(o.creado), '');
+    o.items.forEach(i => L.push('*' + i.cantidad + ' x ' + i.nombre + '*'));
+    if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
+    L.push('', 'Para: ' + o.cliente_nombre);
+  } else {
+    L.push('*' + d.negocio + '* · Pedido *' + o.codigo + '*', fechaHora(o.creado), '',
+      '👤 ' + o.cliente_nombre, '📞 ' + o.cliente_tel, '📍 ' + o.cliente_dir);
+    if (o.lat != null) L.push('🗺️ https://www.google.com/maps?q=' + o.lat + ',' + o.lng);
+    L.push('');
+    o.items.forEach(i => L.push(i.cantidad + ' x ' + i.nombre + ' — ' + money(i.precio * i.cantidad)));
+    if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
+    L.push('', 'Productos: ' + money(d.productos), 'Domicilio: ' + money(o.domicilio), '*TOTAL: ' + money(o.total) + '*', 'Pago: ' + d.pago);
+    if (d.llega) L.push('Llega: ~' + d.llega);
+  }
+  return L.join('\n');
+}
+function pintarComanda() {
+  const o = comandaPedido; if (!o) return;
+  document.querySelectorAll('#modosComanda .metodo').forEach(b => b.classList.toggle('on', b.dataset.mc === modoComanda));
+  document.getElementById('papelComanda').value = papelComanda;
+  document.getElementById('vistaTicket').innerHTML = htmlComanda(o, modoComanda, papelComanda);
+  document.getElementById('comandaWa').href = 'https://wa.me/?text=' + encodeURIComponent(textoComanda(o, modoComanda));
+  mostrar('comandaMsg', '');
+}
+function abrirComanda(id) {
+  comandaPedido = datosNegocio && datosNegocio.pedidos.find(x => x.id === id); if (!comandaPedido) return;
+  pintarComanda(); abrirOverlay('ovComanda');
+}
+function cambiarComanda(m) { modoComanda = m; localStorage.setItem('pide_comanda_modo', m); pintarComanda(); }
+function cambiarPapel(v) { papelComanda = v; localStorage.setItem('pide_comanda_papel', v); pintarComanda(); }
+function imprimirComanda() {
+  const o = comandaPedido; if (!o) return;
+  const zona = document.getElementById('zonaImpresion');
+  const pagina = papelComanda === 'carta' ? '@page{margin:12mm}' : '@page{margin:0}';
+  zona.innerHTML = `<style>${pagina}</style>` + htmlComanda(o, modoComanda, papelComanda);
+  setTimeout(() => window.print(), 50);
+}
+async function compartirComanda() {
+  const t = textoComanda(comandaPedido, modoComanda);
+  if (navigator.share) { try { await navigator.share({title: 'Pedido ' + comandaPedido.codigo, text: t}); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  mostrar('comandaMsg', await copiarTexto(t) ? 'Tu celular no tiene menú de compartir: la comanda quedó copiada, pégala donde quieras.' : 'No se pudo compartir', 'ok');
+}
+async function copiarComanda() { mostrar('comandaMsg', await copiarTexto(textoComanda(comandaPedido, modoComanda)) ? 'Comanda copiada' : 'No se pudo copiar', 'ok'); }
+
 function renderPedidos(pedidos, primera) {
   const pend = pedidos.filter(esNuevo);
   const ids = new Set(pend.map(p => p.id));
@@ -1643,6 +1757,7 @@ function renderPedidos(pedidos, primera) {
       <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
       ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
+        <button class="pill" onclick="abrirComanda(${o.id})">🖨️ Comanda</button>
         ${o.tiene_comprobante ? `<button class="pill" onclick="verComprobante(${o.id})">🧾 Ver comprobante</button>` : ''}
         <a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>
         ${o.estado === 'por_verificar' ? `<button class="add" onclick="confirmarPago(${o.id}, ${o.total})">✓ Confirmar pago</button><button class="btn-rojo" onclick="rechazarPago(${o.id})">✕ Rechazar</button>` : ''}
@@ -1755,5 +1870,6 @@ if (codigoUrl) { history.replaceState(null, '', '/'); abrirSeguimiento(codigoUrl
 if (new URLSearchParams(location.search).get('panel') === 'pedidos') { history.replaceState(null, '', '/'); if (token && tipoSesion === 'negocio') irPanel(); }
 setInterval(() => { if (!negocioActual && document.getElementById('vistaCliente').style.display !== 'none' && !document.querySelector('.overlay.on')) renderNegocios(); }, 60000);
 </script>
+<div id="zonaImpresion"></div>
 </body>
 </html>
