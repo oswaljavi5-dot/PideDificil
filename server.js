@@ -84,11 +84,31 @@ async function iniciarDB() {
              UNIQUE (pedido_id, endpoint));
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS eta_min INT;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS en_camino_at TIMESTAMPTZ;`);
-  await q(`ALTER TABLE negocios ADD COLUMN IF NOT EXISTS enlace TEXT UNIQUE`);
+  await q(`ALTER TABLE negocios ADD COLUMN IF NOT EXISTS enlace TEXT UNIQUE;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS terminos_at TIMESTAMPTZ;
+           CREATE TABLE IF NOT EXISTS categorias (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0);`);
+  const hayCats = await q('SELECT count(*)::int AS n FROM categorias');
+  if (!hayCats.rows[0].n) {
+    const usadas = await q('SELECT DISTINCT categoria FROM negocios');
+    const todas = [...CATEGORIAS_INICIALES];
+    usadas.rows.forEach(r => { if (r.categoria && !todas.some(c => c.toLowerCase() === r.categoria.toLowerCase())) todas.push(r.categoria); });
+    for (const [i, c] of todas.entries()) await q('INSERT INTO categorias (nombre, orden) VALUES ($1,$2) ON CONFLICT (nombre) DO NOTHING', [c, i]);
+  }
   const sinEnlace = await q('SELECT id, nombre FROM negocios WHERE enlace IS NULL ORDER BY id');
   for (const n of sinEnlace.rows) await q('UPDATE negocios SET enlace=$1 WHERE id=$2', [await enlaceLibre(n.nombre), n.id]);
   await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
+}
+
+// ---------- categorías ----------
+const CATEGORIAS_INICIALES = ['Hamburguesas', 'Perros', 'Salchipapas', 'Pizzas', 'Comidas rápidas', 'Pollo asado', 'Asados', 'Almuerzos',
+  'Desayunos', 'Empanadas', 'Mariscos', 'Postres', 'Helados', 'Jugos', 'Bebidas', 'Panadería', 'Tienda', 'Droguería'];
+async function categoriaValida(valor) {
+  const c = texto(valor, 40);
+  if (!c) err('Elige la categoría');
+  const r = await q('SELECT nombre FROM categorias WHERE lower(nombre)=lower($1)', [c]);
+  if (!r.rows[0]) err('Esa categoría no existe. Elige una de la lista');
+  return r.rows[0].nombre;
 }
 
 // ---------- enlace directo de cada negocio (pidedificil.online/nombre-del-negocio) ----------
@@ -237,6 +257,19 @@ function limitar(clave, max, ventanaMs) {
   if (lista.length >= max) err('Demasiados intentos. Espera unos minutos y vuelve a intentar.', 429);
   lista.push(t); intentos.set(clave, lista);
 }
+// Limpieza diaria: capturas de pago y ubicaciones de pedidos con más de 90 días; avisos de clientes de más de 7 días.
+async function limpiarDatosViejos() {
+  try {
+    const r = await q(`UPDATE pedidos SET comprobante_id=NULL WHERE comprobante_id IS NOT NULL AND creado < now() - interval '90 days'
+                       AND estado IN ('entregado','rechazado') RETURNING (SELECT 1)`);
+    await q(`DELETE FROM imagenes i WHERE i.privada AND i.creado < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.comprobante_id=i.id)`);
+    await q(`UPDATE pedidos SET cliente_lat=NULL, cliente_lng=NULL WHERE cliente_lat IS NOT NULL AND creado < now() - interval '90 days'`);
+    await q(`DELETE FROM push_clientes c USING pedidos p WHERE p.id=c.pedido_id AND p.creado < now() - interval '7 days'`);
+    await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
+    if (r.rowCount) console.log('Limpieza: se borraron ' + r.rowCount + ' capturas de pago viejas');
+  } catch (e) { console.error('limpieza', e.message); }
+}
+setTimeout(limpiarDatosViejos, 60e3).unref(); setInterval(limpiarDatosViejos, 24 * 3600e3).unref();
 setInterval(() => { const t = Date.now(); for (const [k, v] of intentos) if (!v.some(x => t - x < 3600e3)) intentos.delete(k); }, 600e3).unref();
 
 app.get('/api/zona', (req, res) => res.json(ZONA));
@@ -295,6 +328,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos tu ubicación para recibir el pedido. Activa la ubicación y vuelve a intentar.');
   const dist = distanciaKm(lat, lng, ZONA.lat, ZONA.lng);
   if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > ZONA.radioKm) err('No puedes hacer pedidos desde tu ubicación. PideDificil solo recibe pedidos dentro de ' + ZONA.nombre + '.', 403);
+  if (req.body.acepta_terminos !== '1') err('Para pedir debes aceptar la política de privacidad y los términos');
   const metodo = req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';
   if (metodo === 'transferencia' && !req.file) err('Sube la captura de pantalla de tu pago');
   let pedidos;
@@ -335,8 +369,8 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now())`,
       [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km]);
     await cli.query('COMMIT');
     res.json({ codigo });
@@ -387,7 +421,7 @@ app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async 
 
 // ---------- admin ----------
 app.get('/api/admin/negocios', soloAdmin, h(async (req, res) => {
-  const r = await q(`SELECT n.id, n.nombre, n.usuario, n.categoria, (n.qr_id IS NOT NULL) AS tiene_qr,
+  const r = await q(`SELECT n.id, n.nombre, n.usuario, n.categoria, n.whatsapp, n.enlace, (n.qr_id IS NOT NULL) AS tiene_qr,
       (SELECT count(*)::int FROM productos p WHERE p.negocio_id=n.id) AS productos,
       (SELECT count(*)::int FROM pedidos o WHERE o.negocio_id=n.id) AS pedidos
     FROM negocios n ORDER BY n.nombre`);
@@ -396,19 +430,116 @@ app.get('/api/admin/negocios', soloAdmin, h(async (req, res) => {
 
 app.post('/api/admin/negocios', soloAdmin, conArchivo('img'), h(async (req, res) => {
   const nombre = texto(req.body.nombre, 80), usuario = texto(req.body.usuario, 40).toLowerCase(), clave = String(req.body.clave || '');
-  const whatsapp = normalizarWhats(req.body.whatsapp), categoria = texto(req.body.categoria, 40);
+  const whatsapp = normalizarWhats(req.body.whatsapp);
   if (nombre.length < 2) err('Escribe el nombre del negocio');
   if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) err('El usuario debe tener mínimo 3 letras o números, sin espacios');
   if (usuario === ADMIN_USER) err('Ese usuario está reservado');
   if (clave.length < 6) err('La clave debe tener mínimo 6 caracteres');
   if (whatsapp.length < 10) err('Escribe un WhatsApp válido');
-  if (!categoria) err('Escribe la categoría');
+  const categoria = await categoriaValida(req.body.categoria);
   const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1', [usuario]);
   if (ex.rows.length) err('Ya existe un negocio con ese usuario');
   const imgId = await guardarImagen(req.file);
   const r = await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre)]);
   res.json({ id: r.rows[0].id });
+}));
+
+function datosNegocioValidos(b) {
+  const nombre = texto(b.nombre, 80), whatsapp = normalizarWhats(b.whatsapp);
+  if (nombre.length < 2) err('Escribe el nombre del negocio');
+  if (whatsapp.length < 10) err('Escribe un WhatsApp válido');
+  return { nombre, whatsapp };
+}
+app.put('/api/admin/negocios/:id', soloAdmin, h(async (req, res) => {
+  const id = entero(req.params.id), b = req.body || {};
+  const { nombre, whatsapp } = datosNegocioValidos(b), categoria = await categoriaValida(b.categoria);
+  const usuario = texto(b.usuario, 40).toLowerCase();
+  if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) err('El usuario debe tener mínimo 3 letras o números, sin espacios');
+  if (usuario === ADMIN_USER) err('Ese usuario está reservado');
+  const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1 AND id<>$2', [usuario, id]);
+  if (ex.rows.length) err('Ya existe otro negocio con ese usuario');
+  const r = await q('UPDATE negocios SET nombre=$1, usuario=$2, whatsapp=$3, categoria=$4 WHERE id=$5', [nombre, usuario, whatsapp, categoria, id]);
+  if (!r.rowCount) err('Ese negocio no existe', 404);
+  res.json({ ok: true });
+}));
+app.post('/api/admin/negocios/:id/clave', soloAdmin, h(async (req, res) => {
+  const id = entero(req.params.id), nueva = String((req.body && req.body.clave) || '');
+  if (nueva.length < 6) err('La clave debe tener mínimo 6 caracteres');
+  const r = await q('UPDATE negocios SET clave_hash=$1 WHERE id=$2', [hashClave(nueva), id]);
+  if (!r.rowCount) err('Ese negocio no existe', 404);
+  await q('DELETE FROM sesiones WHERE negocio_id=$1', [id]);   // se cierra la sesión en todos sus celulares
+  res.json({ ok: true });
+}));
+app.get('/api/categorias', h(async (req, res) => {
+  const r = await q(`SELECT c.id, c.nombre, (SELECT count(*)::int FROM negocios n WHERE n.categoria=c.nombre) AS negocios
+    FROM categorias c ORDER BY c.orden, c.nombre`);
+  res.json(r.rows);
+}));
+app.post('/api/admin/categorias', soloAdmin, h(async (req, res) => {
+  let c = texto(req.body && req.body.nombre, 40);
+  if (c.length < 3) err('Escribe el nombre de la categoría');
+  c = c.charAt(0).toUpperCase() + c.slice(1);
+  const ex = await q('SELECT 1 FROM categorias WHERE lower(nombre)=lower($1)', [c]);
+  if (ex.rows.length) err('Esa categoría ya existe');
+  await q('INSERT INTO categorias (nombre, orden) VALUES ($1, (SELECT COALESCE(max(orden),0)+1 FROM categorias))', [c]);
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/categorias/:id', soloAdmin, h(async (req, res) => {
+  const r = await q('SELECT nombre FROM categorias WHERE id=$1', [entero(req.params.id)]);
+  if (!r.rows[0]) err('Esa categoría no existe', 404);
+  const uso = await q('SELECT count(*)::int AS n FROM negocios WHERE categoria=$1', [r.rows[0].nombre]);
+  if (uso.rows[0].n) err(`No se puede borrar: la usan ${uso.rows[0].n} negocio(s). Cámbiales la categoría primero.`);
+  await q('DELETE FROM categorias WHERE id=$1', [entero(req.params.id)]);
+  res.json({ ok: true });
+}));
+// Estadísticas generales. Un cliente es un número de celular (últimos 10 dígitos).
+app.get('/api/admin/estadisticas', soloAdmin, h(async (req, res) => {
+  const { desde, hasta } = rangoFechas(req);
+  const TEL = `right(regexp_replace(p.cliente_tel, '\\D', '', 'g'), 10)`;
+  const W = `${FECHA_P} BETWEEN $1 AND $2`, args = [desde, hasta];
+  const PRIMERO = `(SELECT ${TEL} AS tel, min(${FECHA_P}) AS primero FROM pedidos p GROUP BY 1)`;
+  const [r, nuevos, negs, dias] = await Promise.all([
+    q(`SELECT count(*)::int AS recibidos, count(*) FILTER (WHERE ${INGRESO})::int AS pedidos,
+        COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS ventas,
+        COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo'),0)::int AS efectivo,
+        COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='transferencia'),0)::int AS transferencia,
+        COALESCE(SUM(domicilio) FILTER (WHERE ${INGRESO}),0)::int AS domicilios,
+        count(*) FILTER (WHERE estado='rechazado')::int AS rechazados,
+        count(*) FILTER (WHERE estado IN ('pendiente','por_verificar','confirmado','en_camino'))::int AS en_curso,
+        count(DISTINCT ${TEL})::int AS clientes
+      FROM pedidos p WHERE ${W}`, args),
+    q(`SELECT count(*)::int AS n FROM ${PRIMERO} x WHERE x.primero BETWEEN $1 AND $2`, args),
+    q(`SELECT n.id, n.nombre, n.categoria,
+        count(p.id) FILTER (WHERE ${W})::int AS recibidos,
+        count(p.id) FILTER (WHERE ${W} AND ${INGRESO})::int AS pedidos,
+        COALESCE(SUM(p.total) FILTER (WHERE ${W} AND ${INGRESO}),0)::int AS ventas,
+        COALESCE(SUM(p.total) FILTER (WHERE ${W} AND ${INGRESO} AND p.metodo_pago='efectivo'),0)::int AS efectivo,
+        COALESCE(SUM(p.total) FILTER (WHERE ${W} AND ${INGRESO} AND p.metodo_pago='transferencia'),0)::int AS transferencia
+      FROM negocios n LEFT JOIN pedidos p ON p.negocio_id=n.id GROUP BY n.id ORDER BY ventas DESC, recibidos DESC, n.nombre`, args),
+    q(`SELECT to_char(${FECHA_P}, 'YYYY-MM-DD') AS fecha, count(*)::int AS recibidos,
+        count(*) FILTER (WHERE ${INGRESO})::int AS pedidos, COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS ventas,
+        count(DISTINCT ${TEL}) FILTER (WHERE (${TEL}, ${FECHA_P}) IN (SELECT tel, primero FROM ${PRIMERO} y))::int AS nuevos
+      FROM pedidos p WHERE ${W} GROUP BY 1 ORDER BY 1 DESC LIMIT 120`, args)
+  ]);
+  const x = r.rows[0];
+  res.json({ desde, hasta, ...x, ticket: x.pedidos ? Math.round(x.ventas / x.pedidos) : 0, clientes_nuevos: nuevos.rows[0].n, negocios: negs.rows, dias: dias.rows });
+}));
+// Datos del responsable para la política de privacidad
+const LEGAL_CLAVES = ['resp_nombre', 'resp_documento', 'resp_correo', 'resp_whatsapp', 'resp_direccion'];
+app.get('/api/legal', h(async (req, res) => {
+  const r = await q('SELECT clave, valor FROM ajustes_app WHERE clave = ANY($1)', [LEGAL_CLAVES]);
+  res.json(Object.fromEntries(LEGAL_CLAVES.map(k => [k, (r.rows.find(x => x.clave === k) || {}).valor || ''])));
+}));
+app.put('/api/admin/legal', soloAdmin, h(async (req, res) => {
+  const b = req.body || {};
+  if (b.resp_correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(b.resp_correo).trim())) err('Escribe un correo válido');
+  for (const k of LEGAL_CLAVES) {
+    const v = texto(b[k], 120);
+    if (v) await q('INSERT INTO ajustes_app (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO UPDATE SET valor=EXCLUDED.valor', [k, v]);
+    else await q('DELETE FROM ajustes_app WHERE clave=$1', [k]);
+  }
+  res.json({ ok: true });
 }));
 
 app.delete('/api/admin/negocios/:id', soloAdmin, h(async (req, res) => {
@@ -525,6 +656,24 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
 }));
 
+app.put('/api/mi-negocio/datos', soloNegocio, h(async (req, res) => {
+  const b = req.body || {}, { nombre, whatsapp } = datosNegocioValidos(b), categoria = await categoriaValida(b.categoria);
+  await q('UPDATE negocios SET nombre=$1, whatsapp=$2, categoria=$3 WHERE id=$4', [nombre, whatsapp, categoria, req.negocioId]);
+  res.json({ ok: true });
+}));
+app.put('/api/mi-negocio/clave', soloNegocio, h(async (req, res) => {
+  limitar('clave:' + req.negocioId, 10, 15 * 60e3);
+  const actual = String((req.body && req.body.actual) || ''), nueva = String((req.body && req.body.nueva) || '');
+  const r = await q('SELECT clave_hash FROM negocios WHERE id=$1', [req.negocioId]);
+  if (!claveValida(actual, r.rows[0].clave_hash)) err('La clave actual no es correcta');
+  if (nueva.length < 6) err('La clave nueva debe tener mínimo 6 caracteres');
+  if (nueva === actual) err('La clave nueva debe ser distinta a la actual');
+  await q('UPDATE negocios SET clave_hash=$1 WHERE id=$2', [hashClave(nueva), req.negocioId]);
+  // Se cierran las sesiones en los demás celulares; esta queda abierta
+  const token = (/^Bearer (.+)$/.exec(req.headers.authorization || '') || [])[1];
+  await q('DELETE FROM sesiones WHERE negocio_id=$1 AND token<>$2', [req.negocioId, token]);
+  res.json({ ok: true });
+}));
 app.put('/api/mi-negocio/enlace', soloNegocio, h(async (req, res) => {
   const e = aEnlace(req.body && req.body.enlace);
   if (!enlaceValido(e)) err(RESERVADOS.has(e) ? 'Ese enlace está reservado, elige otro' : 'El enlace debe tener entre 3 y 40 letras o números');

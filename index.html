@@ -185,6 +185,20 @@
   .botones-enlace .btn-gris,.botones-enlace .btn-wa{margin-top:0;font-size:13px;padding:10px 6px}
   .prefijo{display:flex;align-items:center;gap:0} .prefijo span{font-size:13px;color:#6B7280;white-space:nowrap;margin-right:4px}
   .aviso-flotante{position:fixed;bottom:170px;left:50%;transform:translateX(-50%);background:#111827;color:white;padding:10px 16px;border-radius:20px;font-size:13px;z-index:90;display:none}
+  select.campo{width:100%;padding:11px;border:1px solid #ddd;border-radius:10px;margin:6px 0;font-size:14px;background:white;font-family:inherit}
+  .acc-neg{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .kpi{background:#F9FAFB;border:1px solid #E5E7EB;border-radius:14px;padding:12px}
+  .kpi .et{font-size:12px;color:#6B7280} .kpi .v{font-size:20px;font-weight:800;color:#111827;margin-top:4px}
+  .kpi.verde .v{color:var(--verde-oscuro)}
+  .pie{text-align:center;font-size:12px;color:#6B7280;padding:6px 14px 20px;line-height:1.8}
+  .pie a{color:#374151;text-decoration:underline;cursor:pointer}
+  .legal h2{font-size:20px;margin:6px 0 4px} .legal h3{font-size:15px;margin:16px 0 4px;color:var(--verde-oscuro)}
+  .legal p,.legal li{font-size:14px;line-height:1.55;color:#374151;margin:6px 0} .legal ul{margin-left:20px}
+  .legal .fecha{font-size:12px;color:#6B7280}
+  .acepto{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#374151;margin:12px 0 4px;line-height:1.4}
+  .acepto input{width:18px;height:18px;margin-top:1px;flex-shrink:0}
+  .acepto a{color:var(--verde-oscuro);text-decoration:underline;cursor:pointer}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -199,6 +213,7 @@
 <button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
 <div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
 <div id="contenedorDetalle"></div>
+<div class="pie"><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideDificil · El Difícil, Magdalena</div>
 <div id="carrito">
   <b>🛒 Tu Pedido <span id="negocioCarrito" style="color:var(--verde);font-weight:normal"></span></b>
   <div id="lista" style="font-size:13px;color:#555;margin:6px 0">Aún no has agregado nada.</div>
@@ -225,6 +240,9 @@
   <button class="btn-gris" onclick="confirmarEnCamino(null)">Enviar sin tiempo</button></div></div>
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="aviso-flotante" id="avisoFlotante"></div>
+<div class="overlay" id="ovEditar"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovEditar')" aria-label="Cerrar">×</button><div id="editarCuerpo"></div></div></div>
+<div class="overlay" id="ovLegal"><div class="hoja legal"><button class="cerrar" onclick="cerrarLegal()" aria-label="Cerrar">×</button><div id="legalCuerpo"></div>
+  <button class="btn-gris" style="margin-top:18px" onclick="cerrarLegal()">Cerrar</button></div></div>
 <div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b>🛵 ¡Pedido nuevo!</b><span id="toastTexto"></span></div>
 <!-- Visor de imágenes -->
 <div class="overlay" id="ovImagen" onclick="cerrarOverlay('ovImagen')"><button class="cerrar" style="position:fixed" onclick="cerrarOverlay('ovImagen')" aria-label="Cerrar">×</button><img id="visorImg" class="visor" alt=""></div>
@@ -241,21 +259,58 @@
   </div>
 
   <div id="panelAdmin" class="hidden">
-    <div class="card-panel"><h2>🛠️ Panel Admin</h2>
+    <div class="card-panel" style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">🛠️ Panel Admin</h2>
+      <button class="pill" onclick="cerrarSesion()">Cerrar sesión</button></div>
+    <div class="tabs" role="tablist">
+      <button class="act" id="aTabBtnNegocios" onclick="irTabAdmin('negocios')">🏪 Negocios</button>
+      <button id="aTabBtnEstadisticas" onclick="irTabAdmin('estadisticas')">📊 Estadísticas</button>
+      <button id="aTabBtnAjustes" onclick="irTabAdmin('ajustes')">⚙️ Ajustes</button>
+    </div>
+    <div id="aTabNegocios">
+    <div class="card-panel"><h2>+ Crear negocio</h2>
       <label>Nombre del negocio</label><input id="nuevoNombre" placeholder="Ej: Hamburguesas El Flaco">
       <label>Usuario (para entrar)</label><input id="nuevoUser" placeholder="Ej: flaco" autocapitalize="none">
       <label>Clave (mínimo 6 caracteres)</label><input id="nuevoPass" placeholder="Ej: flaco2026">
       <label>WhatsApp</label><input id="nuevoWhats" inputmode="numeric" placeholder="Ej: 3001234567">
-      <label>Categoría (elige una o escribe una nueva)</label>
-      <input id="nuevoCat" list="listaCats" placeholder="Ej: Hamburguesas, Pollo, Bebidas...">
-      <datalist id="listaCats"></datalist>
+      <label>Categoría</label><select id="nuevoCat" class="campo"></select>
       <label>Foto de portada (opcional)</label>
       <input id="nuevoImg" type="file" accept="image/*" onchange="vistaPrevia(this,'prevNuevo')">
       <div class="foto-prev" id="prevNuevo"><img alt="Vista previa"></div>
       <div id="adminMsg" class="msg"></div>
-      <button class="btn-naranja" id="btnCrear" onclick="crearNegocio()">+ Crear acceso para negocio</button>
-      <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
+      <button class="btn-naranja" id="btnCrear" onclick="crearNegocio()">+ Crear acceso para negocio</button></div>
     <div class="card-panel"><h2>Negocios creados</h2><div id="listaAdmin"></div></div>
+    </div>
+    <div id="aTabEstadisticas" class="hidden">
+      <div class="card-panel"><h2>📊 Estadísticas generales</h2>
+        <div class="periodos" id="periodosEst">
+          <button data-p="hoy" onclick="elegirPeriodoEst('hoy')">Hoy</button>
+          <button data-p="ayer" onclick="elegirPeriodoEst('ayer')">Ayer</button>
+          <button data-p="semana" onclick="elegirPeriodoEst('semana')">Esta semana</button>
+          <button data-p="mes" class="act" onclick="elegirPeriodoEst('mes')">Este mes</button>
+          <button data-p="todo" onclick="elegirPeriodoEst('todo')">Todo</button>
+          <button data-p="otro" onclick="elegirPeriodoEst('otro')">Elegir fechas</button>
+        </div>
+        <div class="fila hidden" id="fechasEst"><div><label>Desde</label><input type="date" id="estDesde" onchange="cargarEstadisticas()"></div><div><label>Hasta</label><input type="date" id="estHasta" onchange="cargarEstadisticas()"></div></div>
+        <div id="estCuerpo"><p style="color:#888">Cargando…</p></div>
+      </div>
+    </div>
+    <div id="aTabAjustes" class="hidden">
+      <div class="card-panel"><h2>🏷️ Categorías</h2>
+        <p style="font-size:13px;color:#666">Son las que aparecen en la lista al crear o editar un negocio.</p>
+        <div id="listaCategorias"></div>
+        <div class="fila" style="margin-top:8px"><div><input id="nuevaCategoria" placeholder="Nueva categoría. Ej: Arepas" maxlength="40"></div>
+          <div style="flex:0 0 auto"><button class="btn-naranja" style="margin-top:6px;width:auto;padding:11px 16px" onclick="agregarCategoria()">Agregar</button></div></div>
+        <div id="catMsg" class="msg"></div></div>
+      <div class="card-panel"><h2>📄 Responsable de los datos</h2>
+        <p style="font-size:13px;color:#666">Estos datos aparecen en la <a href="#" onclick="mostrarLegal('privacidad');return false">Política de privacidad</a>. La ley pide que los clientes sepan quién es el responsable y cómo contactarlo.</p>
+        <label>Nombre completo o razón social</label><input id="resp_nombre" maxlength="120" placeholder="Ej: Juan Pérez">
+        <label>Cédula o NIT (opcional)</label><input id="resp_documento" maxlength="40" placeholder="Ej: C.C. 12.345.678">
+        <label>Correo de contacto</label><input id="resp_correo" type="email" maxlength="120" placeholder="Ej: contacto@pidedificil.online">
+        <label>WhatsApp de contacto</label><input id="resp_whatsapp" inputmode="numeric" maxlength="20" placeholder="Ej: 3001234567">
+        <label>Dirección (opcional)</label><input id="resp_direccion" maxlength="120" placeholder="Ej: Calle 5 # 4-30, El Difícil">
+        <div id="legalMsg" class="msg"></div>
+        <button class="btn-naranja" onclick="guardarLegal()">Guardar</button></div>
+    </div>
   </div>
 
   <div id="panelNegocio" class="hidden">
@@ -303,6 +358,20 @@
       <button class="btn-gris" onclick="probarPush()">Enviarme una notificación de prueba</button>
       <div id="pushMsg" class="msg"></div>
       <p style="font-size:12px;color:#6B7280;margin-top:10px;line-height:1.45">Si tienes un celular <b>Xiaomi, Huawei, Oppo o Samsung</b> y no te llegan con la pantalla bloqueada: entra a Ajustes → Aplicaciones → Chrome → Batería y elige <b>Sin restricciones</b>.</p></div>
+
+    <div class="card-panel"><h2>🏪 Mis datos</h2>
+      <label>Nombre del negocio</label><input id="miNombre" maxlength="80">
+      <label>WhatsApp (aquí te escriben los clientes)</label><input id="miWhats" inputmode="numeric" maxlength="20">
+      <label>Categoría</label><select id="miCategoria" class="campo"></select>
+      <div id="datosMsg" class="msg"></div>
+      <button class="btn-naranja" onclick="guardarMisDatos()">Guardar mis datos</button></div>
+
+    <div class="card-panel"><h2>🔒 Cambiar clave</h2>
+      <label>Clave actual</label><input id="claveActual" type="password" autocomplete="current-password">
+      <label>Clave nueva (mínimo 6 caracteres)</label><input id="claveNueva" type="password" autocomplete="new-password">
+      <label>Repite la clave nueva</label><input id="claveNueva2" type="password" autocomplete="new-password">
+      <div id="claveMsg" class="msg"></div>
+      <button class="btn-naranja" onclick="cambiarMiClave()">Cambiar clave</button></div>
 
     <div class="card-panel"><h2>🔗 Tu enlace</h2>
       <p style="font-size:13px;color:#666">Compártelo en tu estado de WhatsApp, Instagram o Facebook. Quien lo abra entra directo a tu menú.</p>
@@ -382,9 +451,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const money = n => '$' + Number(n).toLocaleString('es-CO');
 const NOMBRES_DIA = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const ORDEN_CHIPS = [{d:1,t:'L'},{d:2,t:'M'},{d:3,t:'X'},{d:4,t:'J'},{d:5,t:'V'},{d:6,t:'S'},{d:0,t:'D'}];
-const ICONOS = {Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
+const ICONOS = {'Comidas rápidas':'🌮',Panadería:'🥖',Droguería:'💊',Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
 const icono = c => ICONOS[c] || '🍽️';
-const CATS_BASE = ['Hamburguesas','Salchipapas','Pizzas','Perros'];
 const TITULO_BASE = 'PideDificil - El Difícil';
 const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/Bogota', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
@@ -465,10 +533,18 @@ let negocios = [], categoriaActual = 'Todo', textoBusqueda = '', negocioActual =
 let carrito = {}, negocioCarritoId = null;
 const buscarNegocio = id => negocios.find(n => String(n.id) === String(id));
 
+// Categorías: la lista la maneja el admin; en la página solo salen las que tienen negocios
+let listaCategorias = [];
+async function cargarCategorias() { try { listaCategorias = await api('/categorias'); } catch (e) {} return listaCategorias; }
 function categorias() {
-  const todas = [...CATS_BASE];
-  negocios.map(n => n.categoria).filter(Boolean).forEach(c => { if (!todas.some(x => x.toLowerCase() === c.toLowerCase())) todas.push(c); });
-  return todas;
+  const usadas = [...new Set(negocios.map(n => n.categoria).filter(Boolean))];
+  const orden = listaCategorias.map(c => c.nombre);
+  return usadas.sort((a, b) => ((orden.indexOf(a) + 1) || 999) - ((orden.indexOf(b) + 1) || 999) || a.localeCompare(b));
+}
+function opcionesCategoria(sel, actual) {
+  const el = document.getElementById(sel), nombres = listaCategorias.map(c => c.nombre);
+  if (actual && !nombres.includes(actual)) nombres.unshift(actual);
+  el.innerHTML = (actual ? '' : '<option value="">Elige una categoría…</option>') + nombres.map(c => `<option value="${esc(c)}" ${c === actual ? 'selected' : ''}>${icono(c)} ${esc(c)}</option>`).join('');
 }
 function renderCats() {
   if (categoriaActual !== 'Todo' && !categorias().includes(categoriaActual)) categoriaActual = 'Todo';
@@ -476,9 +552,42 @@ function renderCats() {
     `<button class="${c === categoriaActual ? 'act' : ''}" data-c="${esc(c)}" onclick="filtrarCat(this.dataset.c)">${c === 'Todo' ? '' : icono(c) + ' '}${esc(c)}</button>`).join('');
 }
 async function cargarNegocios() {
-  try { negocios = await api('/negocios'); renderNegocios(); abrirDesdeEnlace(); }
+  try { [negocios] = await Promise.all([api('/negocios'), cargarCategorias()]); renderNegocios(); abrirDesdeEnlace(); }
   catch (e) { document.getElementById('listaNegocios').innerHTML = '<p class="vacio">No pudimos cargar los negocios. Si pasó un rato sin visitas, el servidor puede estar despertando. <a href="#" onclick="cargarNegocios();return false">Reintentar</a></p>'; }
 }
+// ---------- política de privacidad y términos ----------
+let datosLegales = null, legalPorRuta = false;
+async function mostrarLegal(cual) {
+  if (!datosLegales) { try { datosLegales = await api('/legal'); } catch (e) { datosLegales = {}; } }
+  const d = datosLegales, resp = d.resp_nombre ? esc(d.resp_nombre) + (d.resp_documento ? ' (' + esc(d.resp_documento) + ')' : '') : 'el administrador de PideDificil';
+  const contacto = [d.resp_correo ? `correo <b>${esc(d.resp_correo)}</b>` : '', d.resp_whatsapp ? `WhatsApp <b>${esc(d.resp_whatsapp)}</b>` : ''].filter(Boolean).join(' o ') || 'los medios de contacto publicados en la página';
+  const html = cual === 'terminos' ? `<h2>Términos y condiciones</h2><p class="fecha">Última actualización: 17 de diciembre de 2026</p>
+    <h3>1. Qué es PideDificil</h3><p>PideDificil es una plataforma web que conecta a clientes de ${esc(zona.nombre)}, Magdalena, con negocios locales para hacer pedidos a domicilio. La plataforma la administra ${resp}.</p>
+    <h3>2. Quién vende y entrega</h3><p>Cada negocio es responsable de sus productos, precios, calidad, preparación, tiempos y entrega del domicilio. PideDificil no prepara ni transporta los pedidos.</p>
+    <h3>3. Pagos</h3><ul><li><b>Efectivo:</b> pagas directamente a quien te entrega el pedido.</li><li><b>Transferencia:</b> pagas directamente a la cuenta del negocio con su código QR y subes la captura del comprobante. El negocio verifica que el dinero llegó antes de preparar el pedido.</li><li>PideDificil no recibe ni guarda tu dinero ni tus datos bancarios.</li></ul>
+    <h3>4. Zona de cobertura</h3><p>Solo se reciben pedidos dentro de ${esc(zona.nombre)}. Para confirmarlo, la página pide tu ubicación al momento de hacer el pedido.</p>
+    <h3>5. Valor del domicilio</h3><p>Cada negocio fija su domicilio, que puede ser un valor fijo o según la distancia. Siempre lo verás sumado al total antes de confirmar.</p>
+    <h3>6. Rechazos y cambios</h3><p>El negocio puede rechazar un pedido (por ejemplo, si un producto se agotó o no puede verificar el pago) y te mostrará el motivo. Para reclamos, cambios o devoluciones de dinero comunícate directamente con el negocio por WhatsApp. Si no obtienes respuesta, escríbenos por ${contacto}.</p>
+    <h3>7. Uso correcto</h3><p>Te comprometes a dar datos reales, a no hacer pedidos falsos y a no subir comprobantes alterados. Podemos bloquear el uso de la plataforma a quien incumpla.</p>
+    <h3>8. Cambios</h3><p>Podemos actualizar estos términos; la versión vigente siempre estará publicada aquí.</p>`
+  : `<h2>Política de privacidad</h2><p class="fecha">Última actualización: 17 de diciembre de 2026</p>
+    <p>En cumplimiento de la Ley 1581 de 2012 y el Decreto 1377 de 2013 (protección de datos personales en Colombia), te contamos cómo tratamos tus datos.</p>
+    <h3>Responsable</h3><p>${resp}${d.resp_direccion ? ', ' + esc(d.resp_direccion) : ''}. Contacto: ${contacto}.</p>
+    <h3>Qué datos recogemos</h3><ul><li><b>Al hacer un pedido:</b> nombre, número de celular, dirección o barrio, notas del pedido y los productos que pides.</li>
+      <li><b>Tu ubicación (GPS):</b> solo cuando haces un pedido, para confirmar que estás en ${esc(zona.nombre)}, calcular el domicilio y ayudar a entregarlo.</li>
+      <li><b>Captura del comprobante de pago</b>, si pagas por transferencia.</li>
+      <li><b>Notificaciones:</b> si las activas, un identificador técnico de tu navegador para avisarte cómo va tu pedido.</li></ul>
+    <h3>Para qué los usamos</h3><p>Únicamente para gestionar y entregar tu pedido, verificar el pago, contactarte por el pedido (llamada o WhatsApp) y llevar las cuentas del negocio. No vendemos ni compartimos tus datos con terceros para publicidad.</p>
+    <h3>Quién los ve</h3><p>El negocio al que le haces el pedido (y su domiciliario) y el administrador de la plataforma. Los datos se guardan en servidores de Render.</p>
+    <h3>Cuánto tiempo los guardamos</h3><ul><li>Las capturas de pago y tu ubicación se borran automáticamente a los 90 días.</li><li>Los datos del pedido (productos, valores y datos de contacto) se conservan para la contabilidad de los negocios.</li></ul>
+    <h3>En tu celular</h3><p>La página guarda en tu navegador tu nombre, celular y dirección para no pedírtelos cada vez, y los códigos de tus pedidos. Puedes borrarlos limpiando los datos del sitio en tu navegador.</p>
+    <h3>Tus derechos</h3><p>Puedes conocer, actualizar, corregir y pedir que se borren tus datos, revocar esta autorización y presentar quejas ante la Superintendencia de Industria y Comercio. Para ejercerlos escríbenos por ${contacto}; responderemos en los plazos que fija la ley (consultas: 10 días hábiles; reclamos: 15 días hábiles).</p>
+    <h3>Autorización</h3><p>Al marcar la casilla de aceptación y enviar tu pedido, autorizas el tratamiento de tus datos según esta política.</p>`;
+  document.getElementById('legalCuerpo').innerHTML = html;
+  abrirOverlay('ovLegal'); document.getElementById('ovLegal').scrollTop = 0;
+}
+function cerrarLegal() { cerrarOverlay('ovLegal'); if (legalPorRuta) { legalPorRuta = false; history.replaceState(null, '', '/'); } }
+
 // Enlace directo: pidedificil.online/nombre-del-negocio
 const enlaceDe = n => location.origin + '/' + n.enlace;
 const negocioPorEnlace = e => negocios.find(n => n.enlace === e);
@@ -487,6 +596,7 @@ function abrirDesdeEnlace() {
   if (enlaceRevisado) return; enlaceRevisado = true;
   let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
   if (!ruta) return;
+  if (ruta === 'privacidad' || ruta === 'terminos') { legalPorRuta = true; mostrarLegal(ruta); return; }
   const n = negocioPorEnlace(ruta);
   // Entró directo por el enlace: "Volver" lo lleva a la lista de negocios, no fuera de la app
   if (n) { history.replaceState({directo: true}, '', '/' + n.enlace); abrirNegocio(n.id, null, true); }
@@ -738,6 +848,7 @@ async function pedir() {
       <input id="cComprobante" type="file" accept="image/*" onchange="elegirComprobante(this)">
       <div class="foto-prev" id="compPrev"><img id="compPrevImg" alt="Tu comprobante"></div>
       <div class="aviso verde" style="font-size:12px">El negocio revisará que el pago haya llegado antes de preparar tu pedido.</div></div>` : ''}
+    <label class="acepto"><input type="checkbox" id="cAcepto" ${localStorage.getItem('pide_acepto') ? 'checked' : ''}> <span>Acepto la <a onclick="mostrarLegal('privacidad')">política de privacidad</a> y los <a onclick="mostrarLegal('terminos')">términos y condiciones</a>.</span></label>
     <div id="checkoutMsg" class="msg"></div>
     <button class="btn-naranja" id="btnEnviarPedido" onclick="enviarPedido(${n.id}, ${total})" disabled>Elige cómo vas a pagar</button>
     <button class="btn-gris" onclick="cerrarOverlay('ovCheckout')">← Volver y cambiar mi pedido</button>`;
@@ -779,6 +890,7 @@ async function enviarPedido(negocioId, total) {
   if (tel.replace(/\D/g, '').length < 7) return mostrar('checkoutMsg', 'Escribe tu número de celular');
   if (dir.length < 5) return mostrar('checkoutMsg', 'Escribe tu dirección o barrio');
   if (!metodoPago) return mostrar('checkoutMsg', 'Elige si pagas en efectivo o por transferencia');
+  if (!document.getElementById('cAcepto').checked) return mostrar('checkoutMsg', 'Para pedir debes aceptar la política de privacidad y los términos');
   if (metodoPago === 'transferencia' && !comprobanteBlob) return mostrar('checkoutMsg', 'Sube la captura de pantalla de tu pago');
   const pagaCon = metodoPago === 'efectivo' ? v('cPagaCon') : '';
   if (pagaCon && parseInt(pagaCon, 10) < total) return mostrar('checkoutMsg', 'El valor con el que pagas debe ser igual o mayor al total (' + money(total) + ')');
@@ -792,11 +904,11 @@ async function enviarPedido(negocioId, total) {
     f.append('total_esperado', total);
     if (!ubicacion) throw new Error('Necesitamos tu ubicación. Cierra esta ventana y vuelve a tocar "Hacer pedido".');
     f.append('lat', ubicacion.lat); f.append('lng', ubicacion.lng); f.append('precision', ubicacion.precision);
-    f.append('metodo_pago', metodoPago);
+    f.append('metodo_pago', metodoPago); f.append('acepta_terminos', '1');
     if (metodoPago === 'efectivo') f.append('paga_con', pagaCon);
     else f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
     const r = await api('/pedidos', {method: 'POST', form: f});
-    localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir}));
+    localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir})); localStorage.setItem('pide_acepto', '1');
     guardarCodigo(r.codigo);
     vaciar(); cerrarOverlay('ovCheckout');
     abrirSeguimiento(r.codigo, true);
@@ -921,7 +1033,7 @@ function volverCliente() { detenerPoll(); document.getElementById('vistaPanel').
 function mostrarPanel(cual) { ['loginCard','panelAdmin','panelNegocio'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== cual)); }
 async function entrarSegunTipo() {
   try {
-    if (tipoSesion === 'admin') { mostrarPanel('panelAdmin'); await renderAdmin(); }
+    if (tipoSesion === 'admin') { mostrarPanel('panelAdmin'); irTabAdmin('negocios'); await renderAdmin(); }
     else { mostrarPanel('panelNegocio'); irTab('pedidos'); await renderNegocioPanel(true); iniciarPoll(); revisarPush(true); }
   } catch (e) { cerrarSesion(); mostrar('loginMsg', e.message); }
 }
@@ -1120,18 +1232,133 @@ async function crearNegocio() {
     const arch = document.getElementById('nuevoImg').files[0]; if (arch) f.append('img', await comprimir(arch, 1000, 0.8), 'portada.jpg');
     await api('/admin/negocios', {method: 'POST', form: f});
     mostrar('adminMsg', `Negocio creado. Puede entrar con usuario "${v('nuevoUser').toLowerCase()}" y la clave que escribiste. Recuérdale subir su QR de pago.`, 'ok');
-    ['nuevoNombre','nuevoUser','nuevoPass','nuevoWhats','nuevoCat','nuevoImg'].forEach(id => document.getElementById(id).value = '');
+    ['nuevoNombre','nuevoUser','nuevoPass','nuevoWhats','nuevoImg'].forEach(id => document.getElementById(id).value = '');
+    document.getElementById('nuevoCat').value = '';
     document.getElementById('prevNuevo').style.display = 'none';
     await renderAdmin();
   } catch (e) { mostrar('adminMsg', e.message); }
   btn.disabled = false;
 }
+let negociosAdmin = [];
+function irTabAdmin(cual) {
+  ['negocios', 'estadisticas', 'ajustes'].forEach(t => {
+    const T = t.charAt(0).toUpperCase() + t.slice(1);
+    document.getElementById('aTab' + T).classList.toggle('hidden', t !== cual);
+    document.getElementById('aTabBtn' + T).classList.toggle('act', t === cual);
+  });
+  if (cual === 'estadisticas') cargarEstadisticas();
+  if (cual === 'ajustes') { pintarCategoriasAdmin(); cargarLegalAdmin(); }
+  window.scrollTo(0, 0);
+}
 async function renderAdmin() {
-  const lista = await api('/admin/negocios');
-  document.getElementById('listaCats').innerHTML = [...new Set([...CATS_BASE, ...lista.map(n => n.categoria)])].map(c => `<option value="${esc(c)}">`).join('');
+  const [lista] = await Promise.all([api('/admin/negocios'), cargarCategorias()]);
+  negociosAdmin = lista;
+  if (!document.getElementById('nuevoCat').value) opcionesCategoria('nuevoCat', '');
   document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
-    `<div class="prod-row"><div><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">Usuario: ${esc(n.usuario)} • ${esc(n.categoria)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span></div><button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div>`).join('')
+    `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
+      <div class="acc-neg"><button class="pill" onclick="editarNegocioAdmin(${n.id})">✏️ Editar</button><button class="pill" onclick="claveNegocioAdmin(${n.id})">🔑 Nueva clave</button>${n.enlace ? `<a class="pill" style="text-decoration:none" href="/${esc(n.enlace)}" target="_blank">👁️ Ver</a>` : ''}<button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')
     : '<p style="color:#888">Todavía no has creado negocios.</p>';
+}
+function editarNegocioAdmin(id) {
+  const n = negociosAdmin.find(x => x.id === id); if (!n) return;
+  document.getElementById('editarCuerpo').innerHTML = `<h2>✏️ Editar negocio</h2>
+    <label>Nombre del negocio</label><input id="edNombre" maxlength="80" value="${esc(n.nombre)}">
+    <label>Usuario (para entrar)</label><input id="edUsuario" maxlength="40" autocapitalize="none" value="${esc(n.usuario)}">
+    <label>WhatsApp</label><input id="edWhats" inputmode="numeric" maxlength="20" value="${esc(n.whatsapp)}">
+    <label>Categoría</label><select id="edCat" class="campo"></select>
+    <div id="edMsg" class="msg"></div>
+    <button class="btn-naranja" onclick="guardarNegocioAdmin(${id})">Guardar cambios</button>
+    <button class="btn-gris" onclick="cerrarOverlay('ovEditar')">Cancelar</button>`;
+  opcionesCategoria('edCat', n.categoria); abrirOverlay('ovEditar');
+}
+async function guardarNegocioAdmin(id) {
+  const v = x => document.getElementById(x).value;
+  try {
+    await api('/admin/negocios/' + id, {method: 'PUT', body: {nombre: v('edNombre'), usuario: v('edUsuario'), whatsapp: v('edWhats'), categoria: v('edCat')}});
+    cerrarOverlay('ovEditar'); await renderAdmin(); mostrar('adminMsg', 'Negocio actualizado', 'ok');
+  } catch (e) { mostrar('edMsg', e.message); }
+}
+function claveNegocioAdmin(id) {
+  const n = negociosAdmin.find(x => x.id === id); if (!n) return;
+  document.getElementById('editarCuerpo').innerHTML = `<h2>🔑 Nueva clave</h2>
+    <p style="font-size:14px;color:#4B5563">Para <b>${esc(n.nombre)}</b> (usuario <b>${esc(n.usuario)}</b>). Úsala si el negocio olvidó su clave. Se cerrará su sesión en todos sus celulares.</p>
+    <label>Clave nueva (mínimo 6 caracteres)</label><input id="edClave" maxlength="60" autocapitalize="none" autocomplete="off">
+    <div id="edMsg" class="msg"></div>
+    <button class="btn-naranja" onclick="guardarClaveAdmin(${id})">Guardar clave</button>
+    <button class="btn-gris" onclick="cerrarOverlay('ovEditar')">Cancelar</button>`;
+  abrirOverlay('ovEditar');
+}
+async function guardarClaveAdmin(id) {
+  const clave = document.getElementById('edClave').value, n = negociosAdmin.find(x => x.id === id);
+  try {
+    await api('/admin/negocios/' + id + '/clave', {method: 'POST', body: {clave}});
+    cerrarOverlay('ovEditar'); mostrar('adminMsg', `Listo. ${n ? n.nombre : 'El negocio'} ya puede entrar con la clave nueva. Envíasela por un medio privado.`, 'ok');
+  } catch (e) { mostrar('edMsg', e.message); }
+}
+async function pintarCategoriasAdmin() {
+  await cargarCategorias();
+  document.getElementById('listaCategorias').innerHTML = listaCategorias.map(c =>
+    `<div class="prod-row"><span>${icono(c.nombre)} ${esc(c.nombre)} <span style="font-size:12px;color:#888">· ${c.negocios} negocio${c.negocios === 1 ? '' : 's'}</span></span>
+      ${c.negocios ? '' : `<button class="del" onclick="borrarCategoria(${c.id})">Borrar</button>`}</div>`).join('');
+}
+async function agregarCategoria() {
+  const el = document.getElementById('nuevaCategoria');
+  try { await api('/admin/categorias', {method: 'POST', body: {nombre: el.value}}); el.value = ''; await pintarCategoriasAdmin(); opcionesCategoria('nuevoCat', ''); mostrar('catMsg', 'Categoría agregada', 'ok'); }
+  catch (e) { mostrar('catMsg', e.message); }
+}
+async function borrarCategoria(id) {
+  if (!confirm('¿Borrar esta categoría?')) return;
+  try { await api('/admin/categorias/' + id, {method: 'DELETE'}); await pintarCategoriasAdmin(); opcionesCategoria('nuevoCat', ''); mostrar('catMsg', ''); }
+  catch (e) { mostrar('catMsg', e.message); }
+}
+const CAMPOS_LEGAL = ['resp_nombre', 'resp_documento', 'resp_correo', 'resp_whatsapp', 'resp_direccion'];
+async function cargarLegalAdmin() {
+  try { const d = await api('/legal'); CAMPOS_LEGAL.forEach(k => document.getElementById(k).value = d[k] || ''); } catch (e) {}
+}
+async function guardarLegal() {
+  const body = Object.fromEntries(CAMPOS_LEGAL.map(k => [k, document.getElementById(k).value.trim()]));
+  try { await api('/admin/legal', {method: 'PUT', body}); datosLegales = null; mostrar('legalMsg', 'Guardado. Ya aparece en la política de privacidad.', 'ok'); }
+  catch (e) { mostrar('legalMsg', e.message); }
+}
+// Estadísticas generales
+let periodoEst = 'mes';
+function elegirPeriodoEst(pp) {
+  periodoEst = pp;
+  document.querySelectorAll('#periodosEst button').forEach(b => b.classList.toggle('act', b.dataset.p === pp));
+  document.getElementById('fechasEst').classList.toggle('hidden', pp !== 'otro');
+  if (pp === 'otro' && !document.getElementById('estDesde').value) { const [a, b] = rangoPeriodo('mes'); document.getElementById('estDesde').value = a; document.getElementById('estHasta').value = b; }
+  cargarEstadisticas();
+}
+async function cargarEstadisticas() {
+  const [desde, hasta] = rangoPeriodo(periodoEst, 'estDesde', 'estHasta'), el = document.getElementById('estCuerpo');
+  try {
+    const e = await api(`/admin/estadisticas?desde=${desde}&hasta=${hasta}`);
+    const pe = e.ventas ? Math.round(e.efectivo * 100 / e.ventas) : 0;
+    const titulo = periodoEst === 'todo' ? 'desde el inicio' : desde === hasta ? fechaLarga(desde) : `${fechaLarga(desde)} – ${fechaLarga(hasta)}`;
+    const conMov = e.negocios.filter(n => n.recibidos);
+    el.innerHTML = `
+      <div class="conta-total"><div class="et">Ventas de todos los negocios · ${esc(titulo)}</div><div class="v">${money(e.ventas)}</div>
+        <div class="sub"><span>${plural(e.pedidos, 'pedido pagado', 'pedidos pagados')}</span><span>Domicilios ${money(e.domicilios)}</span></div></div>
+      <div class="kpis">
+        <div class="kpi"><div class="et">🧾 Pedidos recibidos</div><div class="v">${e.recibidos}</div></div>
+        <div class="kpi"><div class="et">💳 Ticket promedio</div><div class="v">${money(e.ticket)}</div></div>
+        <div class="kpi"><div class="et">👥 Clientes</div><div class="v">${e.clientes}</div></div>
+        <div class="kpi verde"><div class="et">🆕 Clientes nuevos</div><div class="v">${e.clientes_nuevos}</div></div>
+      </div>
+      <div class="conta-dos">
+        <div class="conta-caja ef"><div class="et">💵 Efectivo</div><div class="v">${money(e.efectivo)}</div><small>${e.ventas ? pe : 0}%</small></div>
+        <div class="conta-caja tr"><div class="et">📲 Transferencias</div><div class="v">${money(e.transferencia)}</div><small>${e.ventas ? 100 - pe : 0}%</small></div>
+      </div>
+      ${e.en_curso || e.rechazados ? `<div class="aviso ambar" style="font-size:13px">${e.en_curso ? `⏳ ${plural(e.en_curso, 'pedido en curso', 'pedidos en curso')} (todavía no cuentan como venta)` : ''}${e.en_curso && e.rechazados ? '<br>' : ''}${e.rechazados ? `❌ ${plural(e.rechazados, 'pedido rechazado', 'pedidos rechazados')}` : ''}</div>` : ''}
+      <div class="sec-titulo">Por negocio</div>
+      ${conMov.length ? `<table class="tabla"><tr><th>Negocio</th><th class="n">Pedidos</th><th class="n">Ventas</th></tr>
+        ${conMov.map(n => `<tr><td>${icono(n.categoria)} ${esc(n.nombre)}<div style="font-size:11px;color:#888">💵 ${money(n.efectivo)} · 📲 ${money(n.transferencia)}</div></td><td class="n">${n.pedidos}${n.recibidos !== n.pedidos ? `<span style="color:#888"> / ${n.recibidos}</span>` : ''}</td><td class="n"><b>${money(n.ventas)}</b></td></tr>`).join('')}</table>
+        ${e.negocios.length > conMov.length ? `<p style="font-size:12px;color:#888;margin-top:6px">Sin pedidos en este periodo: ${e.negocios.filter(n => !n.recibidos).map(n => esc(n.nombre)).join(', ')}</p>` : ''}`
+        : '<p style="color:#888;font-size:14px">No hubo pedidos en este periodo.</p>'}
+      ${e.dias.length > 1 ? `<div class="sec-titulo">Por día</div><table class="tabla"><tr><th>Día</th><th class="n">Pedidos</th><th class="n">Ventas</th><th class="n">Nuevos</th></tr>
+        ${e.dias.map(d => `<tr><td>${esc(fechaLarga(d.fecha))}</td><td class="n">${d.pedidos}</td><td class="n">${money(d.ventas)}</td><td class="n">${d.nuevos}</td></tr>`).join('')}</table>` : ''}
+      <p style="font-size:12px;color:#888;margin-top:10px">Ventas = transferencias confirmadas + efectivo entregado. "Pedidos" muestra pagados / recibidos. Un cliente es un número de celular; es nuevo si hizo su primer pedido en este periodo.</p>`;
+  } catch (err) { el.innerHTML = `<div class="aviso rojo">${esc(err.message)}</div>`; }
 }
 async function eliminarNegocio(id) {
   if (!confirm('¿Eliminar este negocio con todos sus productos, fotos y pedidos?')) return;
@@ -1157,12 +1384,33 @@ async function guardarEnlace() {
   try { const r = await api('/mi-negocio/enlace', {method: 'PUT', body: {enlace: v}}); await renderNegocioPanel(false); mostrar('enlaceMsg', 'Listo, tu enlace ahora es ' + location.host + '/' + r.enlace, 'ok'); }
   catch (e) { mostrar('enlaceMsg', e.message); }
 }
+async function guardarMisDatos() {
+  const v = id => document.getElementById(id).value;
+  try { await api('/mi-negocio/datos', {method: 'PUT', body: {nombre: v('miNombre'), whatsapp: v('miWhats'), categoria: v('miCategoria')}}); await renderNegocioPanel(false); mostrar('datosMsg', 'Datos guardados', 'ok'); }
+  catch (e) { mostrar('datosMsg', e.message); }
+}
+async function cambiarMiClave() {
+  const v = id => document.getElementById(id).value;
+  if (!v('claveActual')) return mostrar('claveMsg', 'Escribe tu clave actual');
+  if (v('claveNueva').length < 6) return mostrar('claveMsg', 'La clave nueva debe tener mínimo 6 caracteres');
+  if (v('claveNueva') !== v('claveNueva2')) return mostrar('claveMsg', 'Las dos claves nuevas no coinciden');
+  try {
+    await api('/mi-negocio/clave', {method: 'PUT', body: {actual: v('claveActual'), nueva: v('claveNueva')}});
+    ['claveActual', 'claveNueva', 'claveNueva2'].forEach(id => document.getElementById(id).value = '');
+    mostrar('claveMsg', 'Clave cambiada. Si tenías la sesión abierta en otro celular, allá tendrás que entrar de nuevo.', 'ok');
+  } catch (e) { mostrar('claveMsg', e.message); }
+}
 async function renderNegocioPanel(cargarForm) {
   const n = await api('/mi-negocio'); datosNegocio = n;
   if (n.enlace) pintarEnlace(n);
   const h = n.horario, e = estado(n);
   document.getElementById('tituloNegocio').textContent = n.nombre;
   document.getElementById('infoNegocio').textContent = `Usuario: ${n.usuario} • WhatsApp: ${n.whatsapp} • ${n.categoria}`;
+  if (cargarForm) {
+    if (!listaCategorias.length) await cargarCategorias();
+    document.getElementById('miNombre').value = n.nombre; document.getElementById('miWhats').value = n.whatsapp;
+    opcionesCategoria('miCategoria', n.categoria);
+  }
   const el = document.getElementById('estadoNegocio'); el.className = 'estado ' + (e.abierto ? 'on' : 'off'); el.innerHTML = `<span class="dot"></span>${esc('Los clientes ven: ' + e.texto)}`;
   document.getElementById('pausado').checked = h.pausado;
   document.getElementById('puntoNegocio').innerHTML = n.qr ? '' : '<span class="punto" title="Falta subir tu QR"></span>';
@@ -1270,14 +1518,14 @@ function irTab(cual) {
 // negocio: contabilidad
 let periodoConta = 'hoy';
 const fechaBogota = d => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Bogota'}).format(d);
-function rangoPeriodo(pp) {
+function rangoPeriodo(pp, idDesde = 'contaDesde', idHasta = 'contaHasta') {
   const hoy = fechaBogota(new Date()), d = new Date(hoy + 'T12:00:00');
   const menos = n => fechaBogota(new Date(d.getTime() - n * 864e5));
   if (pp === 'ayer') return [menos(1), menos(1)];
   if (pp === 'semana') return [menos((d.getDay() + 6) % 7), hoy];
   if (pp === 'mes') return [hoy.slice(0, 8) + '01', hoy];
   if (pp === 'todo') return ['2020-01-01', hoy];
-  if (pp === 'otro') return [document.getElementById('contaDesde').value || hoy, document.getElementById('contaHasta').value || hoy];
+  if (pp === 'otro') return [document.getElementById(idDesde).value || hoy, document.getElementById(idHasta).value || hoy];
   return [hoy, hoy];
 }
 function elegirPeriodo(pp) {
