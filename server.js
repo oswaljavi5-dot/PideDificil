@@ -5,6 +5,7 @@ const multer = require('multer');
 const crypto = require('crypto');
 const path = require('path');
 const { Pool } = require('pg');
+const webpush = require('web-push');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_USER = (process.env.ADMIN_USER || 'admin').toLowerCase();
@@ -71,8 +72,48 @@ async function iniciarDB() {
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS distancia_km REAL;
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS por_km INT NOT NULL DEFAULT 0;
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
-           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;`);
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
+           CREATE TABLE IF NOT EXISTS ajustes_app (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
+           CREATE TABLE IF NOT EXISTS push_subs (
+             id SERIAL PRIMARY KEY, negocio_id INT NOT NULL REFERENCES negocios(id) ON DELETE CASCADE,
+             endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado TIMESTAMPTZ NOT NULL DEFAULT now());`);
+  await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
+}
+
+// ---------- notificaciones push ----------
+// Las claves VAPID se crean solas la primera vez y se guardan en la base, así no hay que configurar nada en Render.
+let pushListo = false, VAPID_PUBLICA = '';
+async function prepararPush() {
+  let pub = process.env.VAPID_PUBLIC_KEY, priv = process.env.VAPID_PRIVATE_KEY;
+  if (!pub || !priv) {
+    const r = await q(`SELECT clave, valor FROM ajustes_app WHERE clave IN ('vapid_publica','vapid_privada')`);
+    const m = Object.fromEntries(r.rows.map(x => [x.clave, x.valor]));
+    if (m.vapid_publica && m.vapid_privada) { pub = m.vapid_publica; priv = m.vapid_privada; }
+    else {
+      const k = webpush.generateVAPIDKeys(); pub = k.publicKey; priv = k.privateKey;
+      await q(`INSERT INTO ajustes_app (clave, valor) VALUES ('vapid_publica',$1),('vapid_privada',$2) ON CONFLICT (clave) DO NOTHING`, [pub, priv]);
+      const r2 = await q(`SELECT clave, valor FROM ajustes_app WHERE clave IN ('vapid_publica','vapid_privada')`);
+      const m2 = Object.fromEntries(r2.rows.map(x => [x.clave, x.valor])); pub = m2.vapid_publica; priv = m2.vapid_privada;
+    }
+  }
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://pidedificil.online', pub, priv);
+  VAPID_PUBLICA = pub; pushListo = true;
+}
+// Envía a todos los celulares del negocio. Nunca hace fallar el pedido: si algo sale mal, solo se registra.
+async function enviarPush(negocioId, datos) {
+  if (!pushListo) return;
+  try {
+    const r = await q('SELECT id, endpoint, p256dh, auth FROM push_subs WHERE negocio_id=$1', [negocioId]);
+    await Promise.all(r.rows.map(async sub => {
+      try {
+        await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(datos), { TTL: 3600, urgency: 'high' });
+      } catch (e) {
+        if (e.statusCode === 404 || e.statusCode === 410) await q('DELETE FROM push_subs WHERE id=$1', [sub.id]);
+        else console.error('push falló', e.statusCode || '', e.body || e.message);
+      }
+    }));
+  } catch (e) { console.error('push error', e.message); }
 }
 
 // ---------- utilidades ----------
@@ -271,6 +312,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km]);
     await cli.query('COMMIT');
     res.json({ codigo });
+    enviarPush(n.id, { titulo: '🛵 ¡Pedido nuevo!', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
 }));
@@ -295,6 +337,8 @@ app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async 
   if (p.estado !== 'rechazado' || p.metodo_pago !== 'transferencia') err('Este pedido no está esperando otro comprobante');
   const nuevo = await guardarImagen(req.file, true);
   await q(`UPDATE pedidos SET comprobante_id=$1, estado='por_verificar', motivo=NULL, actualizado=now() WHERE id=$2`, [nuevo, p.id]);
+  q('SELECT negocio_id FROM pedidos WHERE id=$1', [p.id]).then(x => enviarPush(x.rows[0].negocio_id,
+    { titulo: '🧾 Nuevo comprobante', cuerpo: `El cliente del pedido ${codigo} envió otra captura de pago`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' })).catch(() => {});
   await borrarImagen(p.comprobante_id);
   res.json({ ok: true });
 }));
@@ -423,6 +467,29 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   res.json({ ok: true });
 }));
 
+// ---------- suscripciones push ----------
+app.get('/api/push/clave', (req, res) => res.json({ clave: VAPID_PUBLICA }));
+app.post('/api/mi-negocio/push', soloNegocio, h(async (req, res) => {
+  const sub = req.body && req.body.suscripcion;
+  const endpoint = sub && String(sub.endpoint || ''), k = (sub && sub.keys) || {};
+  if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !k.p256dh || !k.auth) err('Suscripción no válida');
+  await q(`INSERT INTO push_subs (negocio_id, endpoint, p256dh, auth) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (endpoint) DO UPDATE SET negocio_id=EXCLUDED.negocio_id, p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth, creado=now()`,
+    [req.negocioId, endpoint, String(k.p256dh).slice(0, 200), String(k.auth).slice(0, 100)]);
+  const r = await q('SELECT count(*)::int AS n FROM push_subs WHERE negocio_id=$1', [req.negocioId]);
+  res.json({ ok: true, dispositivos: r.rows[0].n });
+}));
+app.delete('/api/mi-negocio/push', soloNegocio, h(async (req, res) => {
+  await q('DELETE FROM push_subs WHERE negocio_id=$1 AND endpoint=$2', [req.negocioId, String((req.body && req.body.endpoint) || '')]);
+  res.json({ ok: true });
+}));
+app.post('/api/mi-negocio/push/prueba', soloNegocio, h(async (req, res) => {
+  const r = await q('SELECT count(*)::int AS n FROM push_subs WHERE negocio_id=$1', [req.negocioId]);
+  if (!r.rows[0].n) err('Este negocio no tiene celulares con notificaciones activadas');
+  await enviarPush(req.negocioId, { titulo: '🔔 Prueba de PideDificil', cuerpo: 'Así te llegarán los pedidos nuevos, aunque tengas la pantalla bloqueada.', tag: 'prueba', url: '/?panel=pedidos' });
+  res.json({ ok: true, dispositivos: r.rows[0].n });
+}));
+
 // ---------- contabilidad ----------
 // Cuenta como ingreso: transferencias confirmadas o entregadas, y efectivo ya entregado (cobrado).
 const FECHA_P = `(p.creado AT TIME ZONE 'America/Bogota')::date`;
@@ -524,6 +591,9 @@ app.delete('/api/productos/:id', soloNegocio, h(async (req, res) => {
 
 // ---------- página y errores ----------
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+app.get(['/manifest.json', '/icono-192.png', '/icono-512.png'], (req, res) => {
+  res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, req.path.slice(1)));
+});
 app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(__dirname, 'sw.js')); });
 // Solo se entrega index.html (nunca server.js ni otros archivos del repo)
 app.use((req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'index.html')); });

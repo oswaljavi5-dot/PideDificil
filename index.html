@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PideDificil - El Difícil</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#111827">
+<link rel="apple-touch-icon" href="/icono-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PideDificil">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}
   body{background:#F2F7F3;padding-bottom:150px}
@@ -186,6 +191,7 @@
   <div class="chips" id="segGuardados"></div>
   <div id="segResultado"></div>
 </div></div>
+<div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b>🛵 ¡Pedido nuevo!</b><span id="toastTexto"></span></div>
 <!-- Visor de imágenes -->
 <div class="overlay" id="ovImagen" onclick="cerrarOverlay('ovImagen')"><button class="cerrar" style="position:fixed" onclick="cerrarOverlay('ovImagen')" aria-label="Cerrar">×</button><img id="visorImg" class="visor" alt=""></div>
@@ -227,6 +233,7 @@
       <label class="check"><input type="checkbox" id="pantallaOn" onchange="alternarPantalla()"> Mantener la pantalla encendida mientras atiendo</label>
       <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
 
+    <button class="aviso-sonido hidden" id="avisoPush" style="background:#FEE2E2;color:#991B1B" onclick="revisarPush(false)">🔕 Las notificaciones están apagadas. Toca aquí para activarlas y no perder pedidos.</button>
     <button class="aviso-sonido hidden" id="avisoSonido" onclick="activarAvisos()">🔔 Toca aquí para activar el sonido de pedidos nuevos</button>
     <div class="tabs" id="tabsNegocio" role="tablist">
       <button class="act" id="tabBtnPedidos" role="tab" onclick="irTab('pedidos')">🧾 Pedidos<span id="badgePedidos"></span></button>
@@ -257,6 +264,13 @@
     </div>
 
     <div id="tabNegocio" class="hidden">
+    <div class="card-panel"><h2>🔔 Notificaciones de pedidos</h2>
+      <div id="estadoPush" style="font-size:14px;margin:4px 0 8px"></div>
+      <button class="btn-naranja" id="btnPushActivar" onclick="revisarPush(false)">🔔 Activar notificaciones en este celular</button>
+      <button class="btn-gris" onclick="probarPush()">Enviarme una notificación de prueba</button>
+      <div id="pushMsg" class="msg"></div>
+      <p style="font-size:12px;color:#6B7280;margin-top:10px;line-height:1.45">Si tienes un celular <b>Xiaomi, Huawei, Oppo o Samsung</b> y no te llegan con la pantalla bloqueada: entra a Ajustes → Aplicaciones → Chrome → Batería y elige <b>Sin restricciones</b>.</p></div>
+
     <div class="card-panel"><h2>💳 Código QR de pago</h2>
       <p style="font-size:13px;color:#666">Sube el QR de tu Nequi, Bancolombia, Bre-B u otra cuenta. Los clientes que elijan transferencia lo verán al pagar y te mandarán la captura del comprobante. Si no lo subes, solo podrán pagarte en efectivo.</p>
       <div id="qrActual"></div>
@@ -721,7 +735,7 @@ function mostrarPanel(cual) { ['loginCard','panelAdmin','panelNegocio'].forEach(
 async function entrarSegunTipo() {
   try {
     if (tipoSesion === 'admin') { mostrarPanel('panelAdmin'); await renderAdmin(); }
-    else { mostrarPanel('panelNegocio'); irTab('pedidos'); await renderNegocioPanel(true); iniciarPoll(); }
+    else { mostrarPanel('panelNegocio'); irTab('pedidos'); await renderNegocioPanel(true); iniciarPoll(); revisarPush(true); }
   } catch (e) { cerrarSesion(); mostrar('loginMsg', e.message); }
 }
 async function login() {
@@ -734,7 +748,7 @@ async function login() {
   } catch (e) { mostrar('loginMsg', e.message); }
   btn.disabled = false;
 }
-function cerrarSesion() { detenerPoll(); guardarSesion(null, null); datosNegocio = null; vistosPorVerificar = null; document.title = TITULO_BASE; limpiarFormProducto(); mostrarPanel('loginCard'); }
+function cerrarSesion() { quitarPushDeEsteCelular(); pushActivo = false; document.getElementById('avisoPush').classList.add('hidden'); detenerPoll(); guardarSesion(null, null); datosNegocio = null; vistosPorVerificar = null; document.title = TITULO_BASE; limpiarFormProducto(); mostrarPanel('loginCard'); }
 function prepararSonido() { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {} }
 // Sonido: los celulares solo dejan sonar después de que la persona toca la pantalla.
 function sonidoListo() { return audioCtx && audioCtx.state === 'running'; }
@@ -752,18 +766,117 @@ function campanita() {
   } catch (e) {}
 }
 function revisarAvisoSonido() {
-  const falta = tipoSesion === 'negocio' && (!sonidoListo() || ('Notification' in window && Notification.permission === 'default'));
+  const falta = tipoSesion === 'negocio' && !sonidoListo();
   document.getElementById('avisoSonido').classList.toggle('hidden', !falta);
 }
 async function activarAvisos() {
   prepararSonido(); campanita();
-  try { if ('Notification' in window && Notification.permission === 'default') await Notification.requestPermission(); } catch (e) {}
   setTimeout(revisarAvisoSonido, 300);
 }
+// ---------- notificaciones push (llegan aunque el celular esté bloqueado) ----------
+const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const esApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSoportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let pushActivo = false;
+function bytesClave(b64) {
+  const s = (b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+}
+async function suscribirPush() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const {clave} = await api('/push/clave');
+    sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytesClave(clave)});
+  }
+  await api('/mi-negocio/push', {method: 'POST', body: {suscripcion: sub.toJSON()}});
+}
+function pintarEstadoPush(estado) {
+  pushActivo = estado === 'ok';
+  const txt = {
+    ok: '✅ <b>Activadas en este celular.</b> Te llegarán los pedidos aunque tengas la pantalla bloqueada.',
+    pedir: '⚠️ <b>Todavía no están activadas</b> en este celular.',
+    bloqueado: '🚫 <b>Están bloqueadas</b> en este navegador. Toca "Activar" para ver cómo desbloquearlas.',
+    ios: '📱 En iPhone primero debes <b>agregar PideDificil a la pantalla de inicio</b>. Toca "Activar" para ver cómo.',
+    nosoporta: '😕 Este navegador no permite notificaciones. Usa Chrome en Android.',
+    error: '⚠️ No se pudieron activar. Revisa tu conexión y vuelve a intentar.'
+  }[estado];
+  const el = document.getElementById('estadoPush'); if (el) el.innerHTML = txt;
+  document.getElementById('btnPushActivar').classList.toggle('hidden', estado === 'ok' || estado === 'nosoporta');
+  document.getElementById('avisoPush').classList.toggle('hidden', estado === 'ok' || estado === 'nosoporta' || tipoSesion !== 'negocio');
+}
+function ventanaPush(tipo) {
+  const c = document.getElementById('pushCuerpo');
+  if (tipo === 'pedir') c.innerHTML = `<div class="ubic"><div class="ico">🔔</div><h2>Activa las notificaciones</h2>
+      <p>Así te avisamos de cada <b>pedido nuevo</b> con sonido, <b>aunque tengas el celular bloqueado</b> o la app cerrada.</p>
+      <p>Cuando el celular pregunte, toca <b>Permitir</b>.</p></div>
+    <button class="btn-naranja" onclick="permitirPush()">🔔 Activar notificaciones</button>
+    <button class="btn-gris" onclick="cerrarOverlay('ovPush')">Ahora no</button>`;
+  else if (tipo === 'bloqueado') c.innerHTML = `<div class="ubic"><div class="ico">🔕</div><h2>Notificaciones bloqueadas</h2>
+      <p>Las bloqueaste antes para esta página. Para desbloquearlas:</p>
+      <p style="text-align:left">1. Toca el <b>candado</b> (o el ícono) junto a la dirección de la página.<br>2. Entra a <b>Permisos</b> o <b>Configuración del sitio</b>.<br>3. En <b>Notificaciones</b> elige <b>Permitir</b>.<br>4. Vuelve aquí y toca el botón de abajo.</p></div>
+    <button class="btn-naranja" onclick="location.reload()">Ya lo hice</button>
+    <button class="btn-gris" onclick="cerrarOverlay('ovPush')">Ahora no</button>`;
+  else if (tipo === 'ios') c.innerHTML = `<div class="ubic"><div class="ico">📱</div><h2>Un paso más en iPhone</h2>
+      <p>Para recibir pedidos con el celular bloqueado, el iPhone exige instalar la app:</p>
+      <p style="text-align:left">1. En Safari toca <b>Compartir</b> (el cuadro con la flecha ↑).<br>2. Elige <b>Agregar a inicio</b>.<br>3. Abre <b>PideDificil</b> desde el ícono nuevo y entra a tu panel.<br>4. Toca <b>Permitir</b> cuando te pregunte.</p></div>
+    <button class="btn-gris" onclick="cerrarOverlay('ovPush')">Entendido</button>`;
+  abrirOverlay('ovPush');
+}
+// Se llama apenas el negocio entra al panel (automatico=true) o cuando toca "Activar".
+async function revisarPush(automatico) {
+  if (tipoSesion !== 'negocio') return;
+  if (!pushSoportado()) {
+    if (esIOS && !esApp()) { pintarEstadoPush('ios'); if (!automatico || !sessionStorage.getItem('pide_push_visto')) ventanaPush('ios'); sessionStorage.setItem('pide_push_visto', '1'); }
+    else pintarEstadoPush('nosoporta');
+    return;
+  }
+  const permiso = Notification.permission;
+  if (permiso === 'granted') { try { await suscribirPush(); pintarEstadoPush('ok'); } catch (e) { pintarEstadoPush('error'); } return; }
+  if (permiso === 'denied') { pintarEstadoPush('bloqueado'); if (!automatico || !sessionStorage.getItem('pide_push_visto')) ventanaPush('bloqueado'); sessionStorage.setItem('pide_push_visto', '1'); return; }
+  pintarEstadoPush('pedir');
+  if (automatico) {
+    // Chrome permite preguntar de una vez al entrar; si el navegador exige un toque, se muestra la ventana con el botón.
+    try {
+      const r = await Notification.requestPermission();
+      if (r === 'granted') { await suscribirPush(); pintarEstadoPush('ok'); return; }
+      if (r === 'denied') { pintarEstadoPush('bloqueado'); return; }
+    } catch (e) {}
+  }
+  ventanaPush('pedir');
+}
+async function permitirPush() {
+  prepararSonido();
+  let r = 'default';
+  try { r = await Notification.requestPermission(); } catch (e) {}
+  if (r === 'granted') {
+    try { await suscribirPush(); pintarEstadoPush('ok'); cerrarOverlay('ovPush'); campanita(); }
+    catch (e) { pintarEstadoPush('error'); cerrarOverlay('ovPush'); }
+  } else if (r === 'denied') { pintarEstadoPush('bloqueado'); ventanaPush('bloqueado'); }
+  else cerrarOverlay('ovPush');
+  revisarAvisoSonido();
+}
+async function probarPush() {
+  mostrar('pushMsg', 'Enviando…', 'ok');
+  try { const r = await api('/mi-negocio/push/prueba', {method: 'POST'}); mostrar('pushMsg', `Enviada a ${r.dispositivos} celular${r.dispositivos > 1 ? 'es' : ''}. Debe llegarte en unos segundos.`, 'ok'); }
+  catch (e) { mostrar('pushMsg', e.message); }
+}
+function quitarPushDeEsteCelular() {
+  const t = token;
+  if (!t || !('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.ready.then(reg => reg.pushManager && reg.pushManager.getSubscription()).then(sub => {
+    if (sub) fetch('/api/mi-negocio/push', {method: 'DELETE', headers: {Authorization: 'Bearer ' + t, 'Content-Type': 'application/json'}, body: JSON.stringify({endpoint: sub.endpoint})});
+  }).catch(() => {});
+}
+
 let swRegistro = null;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('/sw.js').then(r => swRegistro = r).catch(() => {});
-  navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.tipo === 'abrir-pedidos') verPedidoNuevo(); });
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (!e.data) return;
+    if (e.data.tipo === 'abrir-pedidos') verPedidoNuevo();
+    if (e.data.tipo === 'push' && tipoSesion === 'negocio' && token && pollPanel) actualizarPedidos(true);
+  });
 }
 async function notificacionSistema(titulo, cuerpo, tag) {
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -779,7 +892,7 @@ function avisarPedidoNuevo(nuevos) {
   document.getElementById('toastTexto').textContent = texto;
   document.getElementById('toastPedido').classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => document.getElementById('toastPedido').classList.remove('on'), 20000);
-  if (document.hidden) notificacionSistema('🛵 ¡Pedido nuevo!', texto, 'pedido-' + o.id);
+  if (document.hidden && !pushActivo) notificacionSistema('🛵 ¡Pedido nuevo!', texto, 'pedido-' + o.id);
 }
 function verPedidoNuevo() {
   document.getElementById('toastPedido').classList.remove('on');
@@ -1123,6 +1236,7 @@ async function eliminarProducto(id) {
 }
 
 cargarNegocios(); actualizarCarrito();
+if (new URLSearchParams(location.search).get('panel') === 'pedidos') { history.replaceState(null, '', '/'); if (token && tipoSesion === 'negocio') irPanel(); }
 setInterval(() => { if (!negocioActual && document.getElementById('vistaCliente').style.display !== 'none' && !document.querySelector('.overlay.on')) renderNegocios(); }, 60000);
 </script>
 </body>
