@@ -295,12 +295,18 @@
       </div>
     </div>
     <div id="aTabAjustes" class="hidden">
-      <div class="card-panel"><h2>🏷️ Categorías</h2>
-        <p style="font-size:13px;color:#666">Son las que aparecen en la lista al crear o editar un negocio.</p>
+      <div class="card-panel"><h2>🏪 Categorías de negocios</h2>
+        <p style="font-size:13px;color:#666">Aparecen en la lista al crear o editar un negocio, y como filtros en la página de clientes.</p>
         <div id="listaCategorias"></div>
         <div class="fila" style="margin-top:8px"><div><input id="nuevaCategoria" placeholder="Nueva categoría. Ej: Arepas" maxlength="40"></div>
           <div style="flex:0 0 auto"><button class="btn-naranja" style="margin-top:6px;width:auto;padding:11px 16px" onclick="agregarCategoria()">Agregar</button></div></div>
         <div id="catMsg" class="msg"></div></div>
+      <div class="card-panel"><h2>🍽️ Categorías de productos</h2>
+        <p style="font-size:13px;color:#666">Los negocios las eligen al agregar un producto; sirven para ordenar el menú en secciones (Combos, Bebidas, Adicionales…).</p>
+        <div id="listaCatProd"></div>
+        <div class="fila" style="margin-top:8px"><div><input id="nuevaCatProd" placeholder="Nueva categoría. Ej: Arepas" maxlength="40"></div>
+          <div style="flex:0 0 auto"><button class="btn-naranja" style="margin-top:6px;width:auto;padding:11px 16px" onclick="agregarCatProd()">Agregar</button></div></div>
+        <div id="catProdMsg" class="msg"></div></div>
       <div class="card-panel"><h2>📄 Responsable de los datos</h2>
         <p style="font-size:13px;color:#666">Estos datos aparecen en la <a href="#" onclick="mostrarLegal('privacidad');return false">Política de privacidad</a>. La ley pide que los clientes sepan quién es el responsable y cómo contactarlo.</p>
         <label>Nombre completo o razón social</label><input id="resp_nombre" maxlength="120" placeholder="Ej: Juan Pérez">
@@ -430,9 +436,8 @@
       <label>Descripción (opcional). Cuéntale al cliente qué trae</label>
       <textarea id="prodDesc" maxlength="200" placeholder="Ej: Carne de res 150 g, queso, tocineta y papas" oninput="contarDesc()"></textarea>
       <div class="contador" id="contDesc">0 / 200</div>
-      <label>Sección del menú (opcional). Ej: Combos, Bebidas, Adicionales</label>
-      <input id="prodSeccion" list="listaSecciones" placeholder="Sin sección">
-      <datalist id="listaSecciones"></datalist>
+      <label>Categoría del producto (sección del menú)</label>
+      <select id="prodSeccion" class="campo"><option value="">Sin categoría</option></select>
       <label>Foto del plato (puedes tomarla con la cámara)</label>
       <input id="prodFoto" type="file" accept="image/*" onchange="elegirFoto(this)">
       <div class="foto-prev" id="fotoPrev"><img id="fotoPrevImg" alt="Vista previa"><button type="button" onclick="quitarFoto()">Quitar foto</button></div>
@@ -452,7 +457,8 @@ const money = n => '$' + Number(n).toLocaleString('es-CO');
 const NOMBRES_DIA = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
 const ORDEN_CHIPS = [{d:1,t:'L'},{d:2,t:'M'},{d:3,t:'X'},{d:4,t:'J'},{d:5,t:'V'},{d:6,t:'S'},{d:0,t:'D'}];
 const ICONOS = {'Comidas rápidas':'🌮',Panadería:'🥖',Droguería:'💊',Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
-const icono = c => ICONOS[c] || '🍽️';
+const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const icono = c => ICONOS[c] || (Object.entries(ICONOS).find(([k]) => sinTildes(c).includes(sinTildes(k))) || [])[1] || '🍽️';
 const TITULO_BASE = 'PideDificil - El Difícil';
 const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/Bogota', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
@@ -552,7 +558,7 @@ function renderCats() {
     `<button class="${c === categoriaActual ? 'act' : ''}" data-c="${esc(c)}" onclick="filtrarCat(this.dataset.c)">${c === 'Todo' ? '' : icono(c) + ' '}${esc(c)}</button>`).join('');
 }
 async function cargarNegocios() {
-  try { [negocios] = await Promise.all([api('/negocios'), cargarCategorias()]); renderNegocios(); abrirDesdeEnlace(); }
+  try { [negocios] = await Promise.all([api('/negocios'), cargarCategorias(), cargarCatProd()]); renderNegocios(); abrirDesdeEnlace(); }
   catch (e) { document.getElementById('listaNegocios').innerHTML = '<p class="vacio">No pudimos cargar los negocios. Si pasó un rato sin visitas, el servidor puede estar despertando. <a href="#" onclick="cargarNegocios();return false">Reintentar</a></p>'; }
 }
 // ---------- política de privacidad y términos ----------
@@ -675,7 +681,9 @@ function renderNegocios() {
 function agruparSecciones(productos) {
   const orden = [], mapa = {};
   productos.forEach(p => { const s = p.seccion || ''; if (!mapa[s]) { mapa[s] = []; orden.push(s); } mapa[s].push(p); });
-  return orden.sort((a, b) => (b === '') - (a === '')).map(s => ({seccion: s, items: mapa[s]}));
+  // Orden de las secciones = orden de la lista de categorías del admin; lo que no tiene categoría va al final
+  const pos = x => x === '' ? 1e6 : ((listaCatProd.findIndex(c => c.nombre === x) + 1) || 1e5);
+  return orden.sort((a, b) => pos(a) - pos(b) || a.localeCompare(b)).map(s => ({seccion: s, items: mapa[s]}));
 }
 function abrirNegocio(id, productoId, desdeHistorial) {
   negocioActual = buscarNegocio(id);
@@ -686,7 +694,7 @@ function abrirNegocio(id, productoId, desdeHistorial) {
   document.getElementById('listaNegocios').style.display = 'none';
   document.getElementById('btnVolver').style.display = 'block';
   const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
-  const prods = grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Menú')}</div>` : '') +
+  const prods = grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Otros')}</div>` : '') +
     g.items.map(p => {
       const bloqueado = !e.abierto || p.agotado;
       return `<div class="item ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
@@ -1247,7 +1255,7 @@ function irTabAdmin(cual) {
     document.getElementById('aTabBtn' + T).classList.toggle('act', t === cual);
   });
   if (cual === 'estadisticas') cargarEstadisticas();
-  if (cual === 'ajustes') { pintarCategoriasAdmin(); cargarLegalAdmin(); }
+  if (cual === 'ajustes') { pintarCategoriasAdmin(); pintarCatProdAdmin(); cargarLegalAdmin(); }
   window.scrollTo(0, 0);
 }
 async function renderAdmin() {
@@ -1299,7 +1307,43 @@ async function pintarCategoriasAdmin() {
   await cargarCategorias();
   document.getElementById('listaCategorias').innerHTML = listaCategorias.map(c =>
     `<div class="prod-row"><span>${icono(c.nombre)} ${esc(c.nombre)} <span style="font-size:12px;color:#888">· ${c.negocios} negocio${c.negocios === 1 ? '' : 's'}</span></span>
-      ${c.negocios ? '' : `<button class="del" onclick="borrarCategoria(${c.id})">Borrar</button>`}</div>`).join('');
+      <span style="display:flex;gap:6px"><button class="pill" data-n="${esc(c.nombre)}" onclick="renombrarCategoria(${c.id}, this.dataset.n)">✏️</button>${c.negocios ? '' : `<button class="del" onclick="borrarCategoria(${c.id})">Borrar</button>`}</span></div>`).join('');
+}
+async function renombrarCategoria(id, actual) {
+  const nuevo = prompt('Nuevo nombre para la categoría "' + actual + '".\nLos negocios que la usan se actualizan solos.', actual);
+  if (!nuevo || nuevo.trim() === actual) return;
+  try { await api('/admin/categorias/' + id, {method: 'PUT', body: {nombre: nuevo}}); await pintarCategoriasAdmin(); opcionesCategoria('nuevoCat', ''); renderAdmin(); mostrar('catMsg', 'Categoría actualizada', 'ok'); }
+  catch (e) { mostrar('catMsg', e.message); }
+}
+// Categorías de productos
+let listaCatProd = [];
+async function cargarCatProd() { try { listaCatProd = await api('/categorias-producto'); } catch (e) {} return listaCatProd; }
+async function pintarCatProdAdmin() {
+  await cargarCatProd();
+  document.getElementById('listaCatProd').innerHTML = listaCatProd.map(c =>
+    `<div class="prod-row"><span>${esc(c.nombre)} <span style="font-size:12px;color:#888">· ${c.productos} producto${c.productos === 1 ? '' : 's'}</span></span>
+      <span style="display:flex;gap:6px"><button class="pill" data-n="${esc(c.nombre)}" onclick="renombrarCatProd(${c.id}, this.dataset.n)">✏️</button>${c.productos ? '' : `<button class="del" onclick="borrarCatProd(${c.id})">Borrar</button>`}</span></div>`).join('');
+}
+async function agregarCatProd() {
+  const el = document.getElementById('nuevaCatProd');
+  try { await api('/admin/categorias-producto', {method: 'POST', body: {nombre: el.value}}); el.value = ''; await pintarCatProdAdmin(); mostrar('catProdMsg', 'Categoría agregada', 'ok'); }
+  catch (e) { mostrar('catProdMsg', e.message); }
+}
+async function renombrarCatProd(id, actual) {
+  const nuevo = prompt('Nuevo nombre para la categoría "' + actual + '".\nLos productos que la usan se actualizan solos.', actual);
+  if (!nuevo || nuevo.trim() === actual) return;
+  try { await api('/admin/categorias-producto/' + id, {method: 'PUT', body: {nombre: nuevo}}); await pintarCatProdAdmin(); mostrar('catProdMsg', 'Categoría actualizada', 'ok'); }
+  catch (e) { mostrar('catProdMsg', e.message); }
+}
+async function borrarCatProd(id) {
+  if (!confirm('¿Borrar esta categoría de productos?')) return;
+  try { await api('/admin/categorias-producto/' + id, {method: 'DELETE'}); await pintarCatProdAdmin(); mostrar('catProdMsg', ''); }
+  catch (e) { mostrar('catProdMsg', e.message); }
+}
+function opcionesCatProd(actual) {
+  const el = document.getElementById('prodSeccion'), nombres = listaCatProd.map(c => c.nombre);
+  if (actual && !nombres.includes(actual)) nombres.unshift(actual);
+  el.innerHTML = '<option value="">Sin categoría</option>' + nombres.map(c => `<option value="${esc(c)}" ${c === actual ? 'selected' : ''}>${esc(c)}</option>`).join('');
 }
 async function agregarCategoria() {
   const el = document.getElementById('nuevaCategoria');
@@ -1422,7 +1466,7 @@ async function renderNegocioPanel(cargarForm) {
     document.getElementById('hDias').innerHTML = ORDEN_CHIPS.map(c => `<button type="button" data-d="${c.d}" class="${h.dias.includes(c.d) ? 'on' : ''}" aria-label="${NOMBRES_DIA[c.d]}" onclick="this.classList.toggle('on')">${c.t}</button>`).join('');
     alternarSiempre();
   }
-  document.getElementById('listaSecciones').innerHTML = [...new Set(n.productos.map(p => p.seccion).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join('');
+  if (cargarForm || !listaCatProd.length) { await cargarCatProd(); if (editandoId === null) opcionesCatProd(document.getElementById('prodSeccion').value); }
   document.getElementById('ubicNegocio').innerHTML = n.lat != null
     ? `✅ Guardada · <a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">ver en el mapa</a>`
     : '<span style="color:#B45309">⚠️ Sin ubicación. Mientras no la guardes, se cobra siempre el domicilio base.</span>';
@@ -1648,7 +1692,7 @@ function marcarEntregado(id) { if (confirm('¿Marcar este pedido como entregado?
 // negocio: productos
 function renderProductos(n) {
   const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
-  document.getElementById('listaProductosNegocio').innerHTML = n.productos.length ? grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Menú')}</div>` : '') +
+  document.getElementById('listaProductosNegocio').innerHTML = n.productos.length ? grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Otros')}</div>` : '') +
     g.items.map(p => `<div class="prod-row ${p.agotado ? 'agotado' : ''}"><div class="info nom">${p.img ? `<img class="thumb" src="${esc(p.img)}" alt="" loading="lazy">` : '<div class="thumb vacio">🍽️</div>'}<div style="min-width:0">${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion.length > 70 ? p.descripcion.slice(0, 70) + '…' : p.descripcion)}</span>` : ''}<b style="color:#0E9F6E;display:block">${money(p.precio)}</b></div></div><div class="acciones"><button class="pill ${p.agotado ? 'warn' : 'ok'}" onclick="alternarAgotado(${p.id}, ${!p.agotado})">${p.agotado ? 'Agotado · activar' : 'Disponible'}</button><button class="pill" onclick="editarProducto(${p.id})">Editar</button><button class="del" onclick="eliminarProducto(${p.id})">Eliminar</button></div></div>`).join('')).join('')
     : '<p style="color:#888">Aún no tienes productos. Agrega el primero arriba.</p>';
 }
@@ -1667,7 +1711,8 @@ function quitarFoto() { fotoNueva = null; quitarImg = true; document.getElementB
 function contarDesc() { document.getElementById('contDesc').textContent = document.getElementById('prodDesc').value.length + ' / 200'; }
 function limpiarFormProducto() {
   editandoId = null; fotoNueva = null; fotoActual = ''; quitarImg = false;
-  ['prodNombre','prodPrecio','prodDesc','prodSeccion','prodFoto'].forEach(id => document.getElementById(id).value = '');
+  ['prodNombre','prodPrecio','prodDesc','prodFoto'].forEach(id => document.getElementById(id).value = '');
+  opcionesCatProd('');
   document.getElementById('tituloForm').textContent = '➕ Agregar producto';
   document.getElementById('btnProducto').textContent = 'Guardar producto';
   document.getElementById('btnCancelarEdicion').classList.add('hidden');
@@ -1677,7 +1722,7 @@ function editarProducto(id) {
   const p = datosNegocio.productos.find(x => x.id === id); if (!p) return;
   irTab('productos'); limpiarFormProducto(); editandoId = id; fotoActual = p.img || '';
   document.getElementById('prodNombre').value = p.nombre; document.getElementById('prodPrecio').value = p.precio;
-  document.getElementById('prodDesc').value = p.descripcion || ''; document.getElementById('prodSeccion').value = p.seccion || '';
+  document.getElementById('prodDesc').value = p.descripcion || ''; opcionesCatProd(p.seccion || '');
   document.getElementById('tituloForm').textContent = '✏️ Editando: ' + p.nombre;
   document.getElementById('btnProducto').textContent = 'Guardar cambios';
   document.getElementById('btnCancelarEdicion').classList.remove('hidden');

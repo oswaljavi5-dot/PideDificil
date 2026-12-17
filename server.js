@@ -87,6 +87,14 @@ async function iniciarDB() {
   await q(`ALTER TABLE negocios ADD COLUMN IF NOT EXISTS enlace TEXT UNIQUE;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS terminos_at TIMESTAMPTZ;
            CREATE TABLE IF NOT EXISTS categorias (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0);`);
+  await q(`CREATE TABLE IF NOT EXISTS categorias_producto (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0)`);
+  const hayCatsProd = await q('SELECT count(*)::int AS n FROM categorias_producto');
+  if (!hayCatsProd.rows[0].n) {
+    const usadas = await q(`SELECT DISTINCT seccion FROM productos WHERE seccion <> ''`);
+    const todas = [...CATEGORIAS_PRODUCTO_INICIALES];
+    usadas.rows.forEach(r => { if (!todas.some(c => c.toLowerCase() === r.seccion.toLowerCase())) todas.push(r.seccion); });
+    for (const [i, c] of todas.entries()) await q('INSERT INTO categorias_producto (nombre, orden) VALUES ($1,$2) ON CONFLICT (nombre) DO NOTHING', [c, i]);
+  }
   const hayCats = await q('SELECT count(*)::int AS n FROM categorias');
   if (!hayCats.rows[0].n) {
     const usadas = await q('SELECT DISTINCT categoria FROM negocios');
@@ -103,6 +111,15 @@ async function iniciarDB() {
 // ---------- categorías ----------
 const CATEGORIAS_INICIALES = ['Hamburguesas', 'Perros', 'Salchipapas', 'Pizzas', 'Comidas rápidas', 'Pollo asado', 'Asados', 'Almuerzos',
   'Desayunos', 'Empanadas', 'Mariscos', 'Postres', 'Helados', 'Jugos', 'Bebidas', 'Panadería', 'Tienda', 'Droguería'];
+const CATEGORIAS_PRODUCTO_INICIALES = ['Combos', 'Hamburguesas', 'Perros', 'Salchipapas', 'Pizzas', 'Pollo', 'Carnes', 'Almuerzos',
+  'Entradas', 'Acompañantes', 'Adicionales', 'Bebidas', 'Jugos', 'Postres', 'Helados', 'Desayunos'];
+async function categoriaProductoValida(valor) {
+  const c = texto(valor, 40);
+  if (!c) return '';                       // sin categoría es válido
+  const r = await q('SELECT nombre FROM categorias_producto WHERE lower(nombre)=lower($1)', [c]);
+  if (!r.rows[0]) err('Esa categoría de producto no existe. Elige una de la lista');
+  return r.rows[0].nombre;
+}
 async function categoriaValida(valor) {
   const c = texto(valor, 40);
   if (!c) err('Elige la categoría');
@@ -493,6 +510,52 @@ app.delete('/api/admin/categorias/:id', soloAdmin, h(async (req, res) => {
   await q('DELETE FROM categorias WHERE id=$1', [entero(req.params.id)]);
   res.json({ ok: true });
 }));
+// Renombrar una categoría de negocio (actualiza los negocios que la usan)
+app.put('/api/admin/categorias/:id', soloAdmin, h(async (req, res) => {
+  let c = texto(req.body && req.body.nombre, 40); if (c.length < 3) err('Escribe el nombre de la categoría');
+  c = c.charAt(0).toUpperCase() + c.slice(1);
+  const r = await q('SELECT nombre FROM categorias WHERE id=$1', [entero(req.params.id)]);
+  if (!r.rows[0]) err('Esa categoría no existe', 404);
+  const ex = await q('SELECT 1 FROM categorias WHERE lower(nombre)=lower($1) AND id<>$2', [c, entero(req.params.id)]);
+  if (ex.rows.length) err('Ya existe una categoría con ese nombre');
+  await q('UPDATE categorias SET nombre=$1 WHERE id=$2', [c, entero(req.params.id)]);
+  await q('UPDATE negocios SET categoria=$1 WHERE categoria=$2', [c, r.rows[0].nombre]);
+  res.json({ ok: true });
+}));
+// Categorías de productos (secciones del menú)
+app.get('/api/categorias-producto', h(async (req, res) => {
+  const r = await q(`SELECT c.id, c.nombre, (SELECT count(*)::int FROM productos p WHERE p.seccion=c.nombre) AS productos
+    FROM categorias_producto c ORDER BY c.orden, c.nombre`);
+  res.json(r.rows);
+}));
+app.post('/api/admin/categorias-producto', soloAdmin, h(async (req, res) => {
+  let c = texto(req.body && req.body.nombre, 40);
+  if (c.length < 3) err('Escribe el nombre de la categoría');
+  c = c.charAt(0).toUpperCase() + c.slice(1);
+  const ex = await q('SELECT 1 FROM categorias_producto WHERE lower(nombre)=lower($1)', [c]);
+  if (ex.rows.length) err('Esa categoría ya existe');
+  await q('INSERT INTO categorias_producto (nombre, orden) VALUES ($1, (SELECT COALESCE(max(orden),0)+1 FROM categorias_producto))', [c]);
+  res.json({ ok: true });
+}));
+app.put('/api/admin/categorias-producto/:id', soloAdmin, h(async (req, res) => {
+  let c = texto(req.body && req.body.nombre, 40); if (c.length < 3) err('Escribe el nombre de la categoría');
+  c = c.charAt(0).toUpperCase() + c.slice(1);
+  const r = await q('SELECT nombre FROM categorias_producto WHERE id=$1', [entero(req.params.id)]);
+  if (!r.rows[0]) err('Esa categoría no existe', 404);
+  const ex = await q('SELECT 1 FROM categorias_producto WHERE lower(nombre)=lower($1) AND id<>$2', [c, entero(req.params.id)]);
+  if (ex.rows.length) err('Ya existe una categoría con ese nombre');
+  await q('UPDATE categorias_producto SET nombre=$1 WHERE id=$2', [c, entero(req.params.id)]);
+  await q('UPDATE productos SET seccion=$1 WHERE seccion=$2', [c, r.rows[0].nombre]);
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/categorias-producto/:id', soloAdmin, h(async (req, res) => {
+  const r = await q('SELECT nombre FROM categorias_producto WHERE id=$1', [entero(req.params.id)]);
+  if (!r.rows[0]) err('Esa categoría no existe', 404);
+  const uso = await q('SELECT count(*)::int AS n FROM productos WHERE seccion=$1', [r.rows[0].nombre]);
+  if (uso.rows[0].n) err(`No se puede borrar: la usan ${uso.rows[0].n} producto(s). Cámbiales la categoría primero.`);
+  await q('DELETE FROM categorias_producto WHERE id=$1', [entero(req.params.id)]);
+  res.json({ ok: true });
+}));
 // Estadísticas generales. Un cliente es un número de celular (últimos 10 dígitos).
 app.get('/api/admin/estadisticas', soloAdmin, h(async (req, res) => {
   const { desde, hasta } = rangoFechas(req);
@@ -767,22 +830,22 @@ app.get('/api/mi-negocio/contabilidad.csv', soloNegocio, h(async (req, res) => {
 }));
 
 // productos
-function datosProducto(body) {
+async function datosProducto(body) {
   const nombre = texto(body.nombre, 80), precio = entero(body.precio);
   if (nombre.length < 2) err('Escribe el nombre del producto');
   if (!(precio > 0 && precio <= 10000000)) err('Escribe un precio válido');
-  return { nombre, precio, descripcion: texto(body.descripcion, 200), seccion: texto(body.seccion, 40) };
+  return { nombre, precio, descripcion: texto(body.descripcion, 200), seccion: await categoriaProductoValida(body.seccion) };
 }
 app.post('/api/productos', soloNegocio, conArchivo('img'), h(async (req, res) => {
-  const d = datosProducto(req.body);
+  const d = await datosProducto(req.body);
   const imgId = await guardarImagen(req.file);
   const r = await q(`INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
     [req.negocioId, d.nombre, d.precio, d.descripcion, d.seccion, imgId]);
   res.json({ id: r.rows[0].id });
 }));
 app.put('/api/productos/:id', soloNegocio, conArchivo('img'), h(async (req, res) => {
-  const id = entero(req.params.id), d = datosProducto(req.body);
-  const r = await q('SELECT img_id FROM productos WHERE id=$1 AND negocio_id=$2', [id, req.negocioId]);
+  const id = entero(req.params.id), d = await datosProducto(req.body);
+  const r = await q('SELECT img_id, seccion FROM productos WHERE id=$1 AND negocio_id=$2', [id, req.negocioId]);
   if (!r.rows[0]) err('Ese producto no existe', 404);
   let imgId = r.rows[0].img_id;
   const viejo = imgId;
