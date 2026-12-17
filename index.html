@@ -130,7 +130,18 @@
   .metodo:disabled{opacity:.45;cursor:not-allowed}
   .chip-pago{display:inline-block;padding:3px 9px;border-radius:12px;font-size:12px;font-weight:700;margin:4px 0}
   .chip-pago.efectivo{background:#FEF3C7;color:#92400E} .chip-pago.transferencia{background:#DBEAFE;color:#1E40AF}
-  .pe-pendiente{background:#FEF3C7;color:#92400E}
+  .pe-pendiente{background:#FEF3C7;color:#92400E} .pe-en_camino{background:#EDE9FE;color:#5B21B6}
+  .pasos-ped{display:flex;justify-content:space-between;position:relative;margin:14px 4px 6px}
+  .pasos-ped:before{content:'';position:absolute;top:13px;left:12%;right:12%;height:3px;background:#E5E7EB}
+  .pasos-ped .barra-ok{position:absolute;top:13px;left:12%;height:3px;background:var(--verde);transition:width .4s}
+  .paso{flex:1;text-align:center;position:relative;font-size:11px;color:#9CA3AF}
+  .paso .bola{width:28px;height:28px;border-radius:50%;background:#E5E7EB;margin:0 auto 4px;display:flex;align-items:center;justify-content:center;font-size:14px;position:relative}
+  .paso.hecho{color:#065F46;font-weight:600} .paso.hecho .bola{background:var(--verde);color:white}
+  .paso.actual .bola{box-shadow:0 0 0 4px #A7F3D0}
+  .eta{background:#EDE9FE;color:#4C1D95;border-radius:12px;padding:10px 12px;font-size:14px;margin:8px 0;text-align:center}
+  .eta b{font-size:18px}
+  .chips-eta{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+  .chips-eta button{border:2px solid #E5E7EB;background:white;border-radius:12px;padding:14px 4px;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit}
   .toast-pedido{position:fixed;top:10px;left:10px;right:10px;max-width:520px;margin:0 auto;background:#065F46;color:white;border-radius:16px;padding:14px 16px;z-index:80;box-shadow:0 8px 30px #0006;cursor:pointer;display:none;animation:latido 1s ease-in-out 3}
   .toast-pedido.on{display:block}
   .toast-pedido b{font-size:17px;display:block}
@@ -191,6 +202,10 @@
   <div class="chips" id="segGuardados"></div>
   <div id="segResultado"></div>
 </div></div>
+<div class="overlay" id="ovCamino"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovCamino')" aria-label="Cerrar">×</button>
+  <div class="ubic" style="padding-top:20px"><div class="ico">🛵</div><h2>¿En cuánto llega?</h2><p>El cliente recibe un aviso de que su pedido va en camino.</p></div>
+  <div class="chips-eta"><button onclick="confirmarEnCamino(10)">10 min</button><button onclick="confirmarEnCamino(15)">15 min</button><button onclick="confirmarEnCamino(20)">20 min</button><button onclick="confirmarEnCamino(30)">30 min</button><button onclick="confirmarEnCamino(45)">45 min</button><button onclick="confirmarEnCamino(60)">60 min</button></div>
+  <button class="btn-gris" onclick="confirmarEnCamino(null)">Enviar sin tiempo</button></div></div>
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b>🛵 ¡Pedido nuevo!</b><span id="toastTexto"></span></div>
 <!-- Visor de imágenes -->
@@ -644,6 +659,7 @@ async function enviarPedido(negocioId, total) {
   if (metodoPago === 'transferencia' && !comprobanteBlob) return mostrar('checkoutMsg', 'Sube la captura de pantalla de tu pago');
   const pagaCon = metodoPago === 'efectivo' ? v('cPagaCon') : '';
   if (pagaCon && parseInt(pagaCon, 10) < total) return mostrar('checkoutMsg', 'El valor con el que pagas debe ser igual o mayor al total (' + money(total) + ')');
+  prepararSonido();
   pidiendo = true; const btn = document.getElementById('btnEnviarPedido'); btn.disabled = true; btn.textContent = 'Enviando…'; mostrar('checkoutMsg', '');
   try {
     const f = new FormData();
@@ -661,6 +677,7 @@ async function enviarPedido(negocioId, total) {
     guardarCodigo(r.codigo);
     vaciar(); cerrarOverlay('ovCheckout');
     abrirSeguimiento(r.codigo, true);
+    activarAvisosCliente(r.codigo, true);
   } catch (e) { mostrar('checkoutMsg', e.message); btn.disabled = false; btn.textContent = TEXTO_BOTON[metodoPago]; }
   pidiendo = false;
 }
@@ -670,13 +687,23 @@ const INFO_ESTADO = {
   pendiente: {txt:'Esperando al negocio', det:'Tu pedido llegó. El negocio lo va a revisar y aceptar en un momento. Pagas en efectivo cuando te llegue.'},
   por_verificar: {txt:'Pago por verificar', det:'El negocio está revisando tu pago. Te avisamos aquí apenas lo confirme.'},
   confirmado: {txt:'Pago confirmado · en preparación', det:'¡Listo! El negocio recibió tu pago y está preparando tu pedido.'},
+  en_camino: {txt:'En camino 🛵', det:'Tu pedido ya salió y va en camino.'},
   entregado: {txt:'Entregado', det:'Tu pedido fue entregado. ¡Buen provecho!'},
   rechazado: {txt:'Pago rechazado', det:'El negocio no pudo confirmar tu pago. Revisa el motivo y envía otra captura.'}
 };
 const INFO_EFECTIVO = {
   confirmado: {txt:'Aceptado · en preparación', det:'¡Listo! El negocio aceptó tu pedido y lo está preparando. Ten listo el efectivo.'},
-  rechazado: {txt:'Pedido rechazado', det:'El negocio no pudo aceptar tu pedido.'}
+  rechazado: {txt:'Pedido rechazado', det:'El negocio no pudo aceptar tu pedido.'},
+  en_camino: {txt:'En camino 🛵', det:'Tu pedido ya salió y va en camino. Ten listo el efectivo.'}
 };
+const horaLlegada = o => o.eta_min && o.en_camino_at ? new Date(new Date(o.en_camino_at).getTime() + o.eta_min * 60000).toLocaleTimeString('es-CO', {timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit'}) : '';
+function lineaTiempo(p) {
+  if (p.estado === 'rechazado') return '';
+  const n = {pendiente: 0, por_verificar: 0, confirmado: 1, en_camino: 2, entregado: 3}[p.estado] ?? 0;
+  const pasos = [['🧾', 'Recibido'], ['👨‍🍳', p.metodo_pago === 'efectivo' ? 'Aceptado' : 'Pago ok'], ['🛵', 'En camino'], ['📦', 'Entregado']];
+  return `<div class="pasos-ped"><div class="barra-ok" style="width:${n * 25.3}%"></div>${pasos.map(([i, t], k) =>
+    `<div class="paso ${k <= n ? 'hecho' : ''} ${k === n && n < 3 ? 'actual' : ''}"><div class="bola">${k < n ? '✓' : i}</div>${t}</div>`).join('')}</div>`;
+}
 const esNuevo = o => o.estado === 'pendiente' || o.estado === 'por_verificar';
 const infoPedido = o => (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
 const lineaPago = o => o.metodo_pago === 'efectivo'
@@ -707,15 +734,52 @@ async function consultarPedido(silencioso) {
     const aviso = encodeURIComponent(`Hola ${p.negocio}, soy ${cli.nombre || 'un cliente'}. Hice el pedido ${p.codigo} por ${money(p.total)} ${efectivo ? 'y voy a pagar en efectivo al recibirlo.' : 'y ya envié el comprobante de pago.'}`);
     const el = document.getElementById('segResultado');
     if (silencioso && el.dataset.estado === p.estado && el.dataset.codigo === codigo) return;
+    if (silencioso && el.dataset.codigo === codigo && el.dataset.estado) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} campanita(); }
     el.dataset.estado = p.estado; el.dataset.codigo = codigo;
+    const llega = horaLlegada(p), activo = !['entregado', 'rechazado'].includes(p.estado);
     el.innerHTML = `<div class="pedido"><div class="cab"><b>${esc(p.negocio)}</b><span class="pill-estado pe-${esc(p.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
+      ${lineaTiempo(p)}
+      ${p.estado === 'en_camino' && llega ? `<div class="eta">🛵 Llega aproximadamente a las <b>${esc(llega)}</b></div>` : ''}
+      ${activo ? '<div id="avisosCliente"></div>' : ''}
       <div class="lin">${lineaPago(p)}</div>
       <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
       <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
       ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
       <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
+    if (activo) pintarAvisosCliente(codigo);
   } catch (e) { if (!silencioso) document.getElementById('segResultado').innerHTML = `<div class="aviso rojo">${esc(e.message)}</div>`; }
+}
+// Avisos al cliente: notificaciones push de los cambios de su pedido
+const codigosConAviso = () => { try { return JSON.parse(localStorage.getItem('pide_avisos') || '[]'); } catch (e) { return []; } };
+function pintarAvisosCliente(codigo) {
+  const el = document.getElementById('avisosCliente'); if (!el) return;
+  if (!pushSoportado()) {
+    el.innerHTML = esIOS && !esApp() ? '<div class="aviso ambar" style="font-size:12px">Deja esta pantalla abierta: aquí verás cuando tu pedido cambie. (En iPhone los avisos solo llegan si agregas PideDificil a la pantalla de inicio.)</div>' : '';
+    return;
+  }
+  if (Notification.permission === 'granted' && codigosConAviso().includes(codigo)) {
+    el.innerHTML = '<div class="aviso verde" style="font-size:13px">🔔 Te avisaremos en este celular cuando tu pedido cambie, aunque cierres la app.</div>'; return;
+  }
+  if (Notification.permission === 'denied') { el.innerHTML = '<div class="aviso ambar" style="font-size:12px">Las notificaciones están bloqueadas en este navegador. Deja esta pantalla abierta para ver cómo va tu pedido.</div>'; return; }
+  el.innerHTML = `<button class="btn-naranja" style="background:#5B21B6" onclick="activarAvisosCliente('${esc(codigo)}')">🔔 Avisarme cuando mi pedido cambie</button>`;
+}
+async function obtenerSuscripcion() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) { const {clave} = await api('/push/clave'); sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytesClave(clave)}); }
+  return sub;
+}
+async function activarAvisosCliente(codigo, automatico) {
+  if (!pushSoportado()) return pintarAvisosCliente(codigo);
+  try {
+    if (Notification.permission === 'default') await Notification.requestPermission();
+    if (Notification.permission !== 'granted') return pintarAvisosCliente(codigo);
+    const sub = await obtenerSuscripcion();
+    await api('/pedidos/' + encodeURIComponent(codigo) + '/push', {method: 'POST', body: {suscripcion: sub.toJSON()}});
+    localStorage.setItem('pide_avisos', JSON.stringify([codigo, ...codigosConAviso().filter(c => c !== codigo)].slice(0, 10)));
+  } catch (e) { if (!automatico) alert('No pudimos activar los avisos. Deja esta pantalla abierta para ver cómo va tu pedido.'); }
+  pintarAvisosCliente(codigo);
 }
 async function reenviarComprobante(input, codigo) {
   const f = input.files[0]; if (!f) return; mostrar('reMsg', 'Enviando…', 'ok');
@@ -875,6 +939,11 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', e => {
     if (!e.data) return;
     if (e.data.tipo === 'abrir-pedidos') verPedidoNuevo();
+    if (e.data.tipo === 'abrir' && e.data.url) {
+      const c = new URLSearchParams(e.data.url.split('?')[1] || '').get('pedido');
+      if (c) abrirSeguimiento(c); else verPedidoNuevo();
+    }
+    if (e.data.tipo === 'push' && e.data.datos && /mipedido-/.test(e.data.datos.tag || '') && codigoActual) consultarPedido(true);
     if (e.data.tipo === 'push' && tipoSesion === 'negocio' && token && pollPanel) actualizarPedidos(true);
   });
 }
@@ -1116,7 +1185,7 @@ async function descargarContabilidad() {
 }
 
 // negocio: pedidos
-const ORDEN_ESTADO = {pendiente: 0, por_verificar: 0, confirmado: 1, rechazado: 2, entregado: 3};
+const ORDEN_ESTADO = {pendiente: 0, por_verificar: 0, confirmado: 1, en_camino: 1, rechazado: 2, entregado: 3};
 function renderPedidos(pedidos, primera) {
   const pend = pedidos.filter(esNuevo);
   const ids = new Set(pend.map(p => p.id));
@@ -1135,15 +1204,17 @@ function renderPedidos(pedidos, primera) {
       <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
       <div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>
       <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
+      ${o.estado === 'en_camino' ? `<div class="lin" style="color:#5B21B6;font-weight:600">🛵 En camino${horaLlegada(o) ? ' · llega ~' + esc(horaLlegada(o)) : ''}</div>` : ''}
       <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div></div>
-      <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && o.estado !== 'entregado' && o.estado !== 'rechazado' ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
+      <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
       ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
         ${o.tiene_comprobante ? `<button class="pill" onclick="verComprobante(${o.id})">🧾 Ver comprobante</button>` : ''}
         <a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>
         ${o.estado === 'por_verificar' ? `<button class="add" onclick="confirmarPago(${o.id}, ${o.total})">✓ Confirmar pago</button><button class="btn-rojo" onclick="rechazarPago(${o.id})">✕ Rechazar</button>` : ''}
         ${o.estado === 'pendiente' ? `<button class="add" onclick="aceptarPedido(${o.id})">✓ Aceptar pedido</button><button class="btn-rojo" onclick="rechazarPedido(${o.id})">✕ Rechazar</button>` : ''}
-        ${o.estado === 'confirmado' ? `<button class="add" onclick="marcarEntregado(${o.id})">🛵 Marcar entregado</button>` : ''}
+        ${o.estado === 'confirmado' ? `<button class="add" style="background:#5B21B6" onclick="marcarEnCamino(${o.id})">🛵 En camino</button><button class="add" onclick="marcarEntregado(${o.id})">📦 Entregado</button>` : ''}
+        ${o.estado === 'en_camino' ? `<button class="add" onclick="marcarEntregado(${o.id})">📦 Marcar entregado</button>` : ''}
       </div></div>`;
   }).join('') : '<p style="color:#888">Todavía no hay pedidos. Cuando un cliente pague, aparecerá aquí.</p>';
 }
@@ -1173,6 +1244,14 @@ function aceptarPedido(id) { if (confirm('¿Aceptar este pedido? El cliente ver�
 function rechazarPedido(id) {
   const m = prompt('¿Por qué rechazas el pedido? El cliente verá este mensaje.\nEj: Se nos acabó la carne, no llegamos a ese barrio');
   if (m && m.trim()) cambiarEstadoPedido(id, 'rechazado', m.trim());
+}
+let pedidoEnCamino = null;
+function marcarEnCamino(id) { pedidoEnCamino = id; abrirOverlay('ovCamino'); }
+async function confirmarEnCamino(min) {
+  cerrarOverlay('ovCamino'); if (!pedidoEnCamino) return;
+  try { await api('/mi-negocio/pedidos/' + pedidoEnCamino + '/estado', {method: 'POST', body: {estado: 'en_camino', eta_min: min}}); }
+  catch (e) { alert(e.message); }
+  pedidoEnCamino = null; await actualizarPedidos();
 }
 function marcarEntregado(id) { if (confirm('¿Marcar este pedido como entregado?')) cambiarEstadoPedido(id, 'entregado'); }
 
@@ -1236,6 +1315,8 @@ async function eliminarProducto(id) {
 }
 
 cargarNegocios(); actualizarCarrito();
+const codigoUrl = new URLSearchParams(location.search).get('pedido');
+if (codigoUrl) { history.replaceState(null, '', '/'); abrirSeguimiento(codigoUrl.toUpperCase().slice(0, 10)); }
 if (new URLSearchParams(location.search).get('panel') === 'pedidos') { history.replaceState(null, '', '/'); if (token && tipoSesion === 'negocio') irPanel(); }
 setInterval(() => { if (!negocioActual && document.getElementById('vistaCliente').style.display !== 'none' && !document.querySelector('.overlay.on')) renderNegocios(); }, 60000);
 </script>

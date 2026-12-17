@@ -25,7 +25,7 @@ self.addEventListener('notificationclick', e => {
   const url = (e.notification.data && e.notification.data.url) || '/?panel=pedidos';
   e.waitUntil((async () => {
     const lista = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of lista) { c.postMessage({ tipo: 'abrir-pedidos' }); if ('focus' in c) return c.focus(); }
+    for (const c of lista) { c.postMessage({ tipo: 'abrir', url }); if ('focus' in c) return c.focus(); }
     return self.clients.openWindow(url);
   })());
 });

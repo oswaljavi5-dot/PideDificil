@@ -76,7 +76,13 @@ async function iniciarDB() {
            CREATE TABLE IF NOT EXISTS ajustes_app (clave TEXT PRIMARY KEY, valor TEXT NOT NULL);
            CREATE TABLE IF NOT EXISTS push_subs (
              id SERIAL PRIMARY KEY, negocio_id INT NOT NULL REFERENCES negocios(id) ON DELETE CASCADE,
-             endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado TIMESTAMPTZ NOT NULL DEFAULT now());`);
+             endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado TIMESTAMPTZ NOT NULL DEFAULT now());
+           CREATE TABLE IF NOT EXISTS push_clientes (
+             id SERIAL PRIMARY KEY, pedido_id INT NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
+             endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, creado TIMESTAMPTZ NOT NULL DEFAULT now(),
+             UNIQUE (pedido_id, endpoint));
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS eta_min INT;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS en_camino_at TIMESTAMPTZ;`);
   await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
@@ -100,21 +106,23 @@ async function prepararPush() {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'https://pidedificil.online', pub, priv);
   VAPID_PUBLICA = pub; pushListo = true;
 }
-// Envía a todos los celulares del negocio. Nunca hace fallar el pedido: si algo sale mal, solo se registra.
-async function enviarPush(negocioId, datos) {
+// Envía a todos los celulares guardados. Nunca hace fallar el pedido: si algo sale mal, solo se registra.
+async function enviarA(tabla, filtro, valor, datos) {
   if (!pushListo) return;
   try {
-    const r = await q('SELECT id, endpoint, p256dh, auth FROM push_subs WHERE negocio_id=$1', [negocioId]);
+    const r = await q(`SELECT id, endpoint, p256dh, auth FROM ${tabla} WHERE ${filtro}=$1`, [valor]);
     await Promise.all(r.rows.map(async sub => {
       try {
         await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, JSON.stringify(datos), { TTL: 3600, urgency: 'high' });
       } catch (e) {
-        if (e.statusCode === 404 || e.statusCode === 410) await q('DELETE FROM push_subs WHERE id=$1', [sub.id]);
+        if (e.statusCode === 404 || e.statusCode === 410) await q(`DELETE FROM ${tabla} WHERE id=$1`, [sub.id]);
         else console.error('push falló', e.statusCode || '', e.body || e.message);
       }
     }));
   } catch (e) { console.error('push error', e.message); }
 }
+const enviarPush = (negocioId, datos) => enviarA('push_subs', 'negocio_id', negocioId, datos);
+const enviarPushCliente = (pedidoId, datos) => enviarA('push_clientes', 'pedido_id', pedidoId, datos);
 
 // ---------- utilidades ----------
 class ErrorApp extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
@@ -324,7 +332,21 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
   const p = r.rows[0];
   if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
-    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con });
+    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con,
+    eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado });
+}));
+// El cliente pide que le avisemos los cambios de su pedido
+app.post('/api/pedidos/:codigo/push', h(async (req, res) => {
+  limitar('pushcli:' + req.ip, 60, 60 * 60e3);
+  const codigo = texto(req.params.codigo, 10).toUpperCase(), sub = req.body && req.body.suscripcion;
+  const endpoint = sub && String(sub.endpoint || ''), k = (sub && sub.keys) || {};
+  if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !k.p256dh || !k.auth) err('Suscripción no válida');
+  const r = await q('SELECT id FROM pedidos WHERE codigo=$1', [codigo]);
+  if (!r.rows[0]) err('No encontramos ese pedido', 404);
+  await q(`INSERT INTO push_clientes (pedido_id, endpoint, p256dh, auth) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (pedido_id, endpoint) DO UPDATE SET p256dh=EXCLUDED.p256dh, auth=EXCLUDED.auth`,
+    [r.rows[0].id, endpoint, String(k.p256dh).slice(0, 200), String(k.auth).slice(0, 100)]);
+  res.json({ ok: true });
 }));
 
 app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async (req, res) => {
@@ -385,7 +407,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
   const [nr, pr, or] = await Promise.all([
     q('SELECT * FROM negocios WHERE id=$1', [req.negocioId]),
     q('SELECT * FROM productos WHERE negocio_id=$1 ORDER BY seccion, id', [req.negocioId]),
-    q(`SELECT * FROM pedidos WHERE negocio_id=$1 AND (estado IN ('pendiente','por_verificar','confirmado','rechazado') OR creado > now() - interval '7 days')
+    q(`SELECT * FROM pedidos WHERE negocio_id=$1 AND (estado IN ('pendiente','por_verificar','confirmado','en_camino','rechazado') OR creado > now() - interval '7 days')
        ORDER BY id DESC LIMIT 150`, [req.negocioId])
   ]);
   const n = nr.rows[0];
@@ -396,7 +418,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at }))
   });
 }));
 
@@ -456,15 +478,31 @@ app.get('/api/mi-negocio/pedidos/:id/comprobante', soloNegocio, h(async (req, re
   res.set('Content-Type', r.rows[0].mime).set('Cache-Control', 'private, no-store').send(r.rows[0].datos);
 }));
 
-const TRANSICIONES = { pendiente: ['confirmado', 'rechazado'], por_verificar: ['confirmado', 'rechazado'], confirmado: ['entregado'], rechazado: [], entregado: [] };
+const TRANSICIONES = { pendiente: ['confirmado', 'rechazado'], por_verificar: ['confirmado', 'rechazado'], confirmado: ['en_camino', 'entregado'], en_camino: ['entregado'], rechazado: [], entregado: [] };
 app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) => {
   const nuevo = String(req.body.estado || ''), motivo = texto(req.body.motivo, 200);
-  const r = await q('SELECT estado FROM pedidos WHERE id=$1 AND negocio_id=$2', [entero(req.params.id), req.negocioId]);
-  if (!r.rows[0]) err('Ese pedido no existe', 404);
-  if (!(TRANSICIONES[r.rows[0].estado] || []).includes(nuevo)) err('Este pedido ya cambió de estado. Actualiza la lista.');
+  const r = await q(`SELECT p.id, p.estado, p.codigo, p.metodo_pago, n.nombre AS negocio FROM pedidos p JOIN negocios n ON n.id=p.negocio_id
+    WHERE p.id=$1 AND p.negocio_id=$2`, [entero(req.params.id), req.negocioId]);
+  const o = r.rows[0];
+  if (!o) err('Ese pedido no existe', 404);
+  if (!(TRANSICIONES[o.estado] || []).includes(nuevo)) err('Este pedido ya cambió de estado. Actualiza la lista.');
   if (nuevo === 'rechazado' && !motivo) err('Escribe el motivo del rechazo');
-  await q('UPDATE pedidos SET estado=$1, motivo=$2, actualizado=now() WHERE id=$3', [nuevo, nuevo === 'rechazado' ? motivo : null, entero(req.params.id)]);
+  let eta = null;
+  if (nuevo === 'en_camino') { eta = entero(req.body.eta_min); if (!(eta >= 1 && eta <= 180)) eta = null; }
+  await q(`UPDATE pedidos SET estado=$1, motivo=$2, actualizado=now(),
+      eta_min = CASE WHEN $1='en_camino' THEN $4::int ELSE eta_min END,
+      en_camino_at = CASE WHEN $1='en_camino' THEN now() ELSE en_camino_at END WHERE id=$3`,
+    [nuevo, nuevo === 'rechazado' ? motivo : null, o.id, eta]);
   res.json({ ok: true });
+  // Aviso al cliente
+  const AVISOS = {
+    confirmado: o.metodo_pago === 'efectivo' ? ['✅ Pedido aceptado', `${o.negocio} aceptó tu pedido y lo está preparando.`]
+                                             : ['✅ Pago confirmado', `${o.negocio} recibió tu pago y está preparando tu pedido.`],
+    en_camino: ['🛵 Tu pedido va en camino', eta ? `Llega en unos ${eta} minutos. ${o.metodo_pago === 'efectivo' ? 'Ten listo el efectivo.' : ''}`.trim() : 'Ya salió de ' + o.negocio + '.'],
+    entregado: ['📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideDificil.'],
+    rechazado: [o.metodo_pago === 'efectivo' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
+  };
+  if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
 }));
 
 // ---------- suscripciones push ----------
@@ -493,7 +531,7 @@ app.post('/api/mi-negocio/push/prueba', soloNegocio, h(async (req, res) => {
 // ---------- contabilidad ----------
 // Cuenta como ingreso: transferencias confirmadas o entregadas, y efectivo ya entregado (cobrado).
 const FECHA_P = `(p.creado AT TIME ZONE 'America/Bogota')::date`;
-const INGRESO = `((p.metodo_pago='transferencia' AND p.estado IN ('confirmado','entregado')) OR (p.metodo_pago='efectivo' AND p.estado='entregado'))`;
+const INGRESO = `((p.metodo_pago='transferencia' AND p.estado IN ('confirmado','en_camino','entregado')) OR (p.metodo_pago='efectivo' AND p.estado='entregado'))`;
 function rangoFechas(req) {
   const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
   const f = /^\d{4}-\d{2}-\d{2}$/;
@@ -513,8 +551,8 @@ app.get('/api/mi-negocio/contabilidad', soloNegocio, h(async (req, res) => {
         COUNT(*) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo')::int AS ef_pedidos,
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='transferencia'),0)::int AS tr_total,
         COUNT(*) FILTER (WHERE ${INGRESO} AND metodo_pago='transferencia')::int AS tr_pedidos,
-        COALESCE(SUM(total) FILTER (WHERE metodo_pago='efectivo' AND estado IN ('pendiente','confirmado')),0)::int AS cobrar_total,
-        COUNT(*) FILTER (WHERE metodo_pago='efectivo' AND estado IN ('pendiente','confirmado'))::int AS cobrar_pedidos,
+        COALESCE(SUM(total) FILTER (WHERE metodo_pago='efectivo' AND estado IN ('pendiente','confirmado','en_camino')),0)::int AS cobrar_total,
+        COUNT(*) FILTER (WHERE metodo_pago='efectivo' AND estado IN ('pendiente','confirmado','en_camino'))::int AS cobrar_pedidos,
         COALESCE(SUM(total) FILTER (WHERE estado='por_verificar'),0)::int AS verificar_total,
         COUNT(*) FILTER (WHERE estado='por_verificar')::int AS verificar_pedidos,
         COUNT(*) FILTER (WHERE estado='rechazado')::int AS rechazados
@@ -541,7 +579,7 @@ app.get('/api/mi-negocio/contabilidad.csv', soloNegocio, h(async (req, res) => {
   const { desde, hasta } = rangoFechas(req);
   const r = await q(`SELECT p.*, to_char(p.creado AT TIME ZONE 'America/Bogota', 'YYYY-MM-DD') AS f, to_char(p.creado AT TIME ZONE 'America/Bogota', 'HH24:MI') AS hr,
       ${INGRESO} AS cuenta FROM pedidos p WHERE p.negocio_id=$1 AND ${FECHA_P} BETWEEN $2 AND $3 ORDER BY p.creado`, [req.negocioId, desde, hasta]);
-  const ESTADOS = { pendiente: 'Esperando aceptar', por_verificar: 'Pago por verificar', confirmado: 'En preparación', entregado: 'Entregado', rechazado: 'Rechazado' };
+  const ESTADOS = { pendiente: 'Esperando aceptar', por_verificar: 'Pago por verificar', confirmado: 'En preparación', en_camino: 'En camino', entregado: 'Entregado', rechazado: 'Rechazado' };
   const c = v => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const filas = [['Fecha', 'Hora', 'Código', 'Cliente', 'Teléfono', 'Método de pago', 'Estado', 'Productos', 'Valor productos', 'Domicilio', 'Total', 'Cuenta como ingreso']];
   for (const o of r.rows) filas.push([o.f, o.hr, o.codigo, o.cliente_nombre, o.cliente_tel, o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia',
