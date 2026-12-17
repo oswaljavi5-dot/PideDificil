@@ -257,6 +257,7 @@
   <button class="btn-gris" onclick="confirmarEnCamino(null)">Enviar sin tiempo</button></div></div>
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="aviso-flotante" id="avisoFlotante"></div>
+<button id="avisoVersion" onclick="location.reload()" style="display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:95;background:#1D4ED8;color:white;border:none;border-radius:20px;padding:10px 18px;font-size:14px;font-weight:700;box-shadow:0 6px 20px #0005;cursor:pointer;font-family:inherit">✨ Hay una versión nueva · Toca para actualizar</button>
 <div class="overlay" id="ovComanda"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovComanda')" aria-label="Cerrar">×</button>
   <h2>🖨️ Comanda</h2>
   <div class="metodos" id="modosComanda" style="margin-top:4px">
@@ -1865,6 +1866,17 @@ async function eliminarProducto(id) {
 }
 
 cargarNegocios(); actualizarCarrito();
+// Aviso de versión nueva (para quien deja la página abierta mucho tiempo)
+let versionInicial = null;
+async function revisarVersion() {
+  try {
+    const {version} = await (await fetch('/api/version', {cache: 'no-store'})).json();
+    if (!versionInicial) versionInicial = version;
+    else if (version !== versionInicial) document.getElementById('avisoVersion').style.display = 'block';
+  } catch (e) {}
+}
+revisarVersion(); setInterval(revisarVersion, 5 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarVersion(); });
 const codigoUrl = new URLSearchParams(location.search).get('pedido');
 if (codigoUrl) { history.replaceState(null, '', '/'); abrirSeguimiento(codigoUrl.toUpperCase().slice(0, 10)); }
 if (new URLSearchParams(location.search).get('panel') === 'pedidos') { history.replaceState(null, '', '/'); if (token && tipoSesion === 'negocio') irPanel(); }

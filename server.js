@@ -869,14 +869,17 @@ app.delete('/api/productos/:id', soloNegocio, h(async (req, res) => {
 }));
 
 // ---------- página y errores ----------
+// Solo se entrega index.html (nunca server.js ni otros archivos del repo).
+// Para el enlace de un negocio se agregan etiquetas de vista previa (WhatsApp, Facebook) con su nombre y foto.
+const PAGINA = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+// Versión de la página: si cambia, los paneles abiertos muestran "Hay una versión nueva"
+const VERSION = crypto.createHash('sha1').update(PAGINA).digest('hex').slice(0, 10);
+app.get('/api/version', (req, res) => res.set('Cache-Control', 'no-store').json({ version: VERSION }));
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 app.get(['/manifest.json', '/icono-192.png', '/icono-512.png'], (req, res) => {
   res.set('Cache-Control', 'public, max-age=86400').sendFile(path.join(__dirname, req.path.slice(1)));
 });
 app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').type('application/javascript').sendFile(path.join(__dirname, 'sw.js')); });
-// Solo se entrega index.html (nunca server.js ni otros archivos del repo).
-// Para el enlace de un negocio se agregan etiquetas de vista previa (WhatsApp, Facebook) con su nombre y foto.
-const PAGINA = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
 const escHtml = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 app.use(h(async (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
