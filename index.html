@@ -742,7 +742,8 @@ async function enviarRegistro() {
 }
 
 // ---------- pueblos: el cliente solo ve los negocios de su pueblo ----------
-let pueblos = [], puebloActual = null, estadoPueblo = 'buscando';   // buscando | listo | fuera | elegir
+let ubicarAlVolver = false;   // entró por el enlace de un negocio: al ir a la lista se pide la ubicación
+let pueblos = [], puebloActual = null, estadoPueblo = 'buscando', errorUbicacion = 0;   // buscando | listo | fuera | sin_ubicacion
 const buscarPueblo = id => pueblos.find(p => p.id === id);
 function puebloDeUbicacion(lat, lng, precision) {
   let mejor = null, mejorD = Infinity;
@@ -759,47 +760,43 @@ function fijarPueblo(p, modo) {
 }
 const conPueblos = pueblos => pueblos.filter(p => p.negocios > 0);
 async function detectarPueblo(silencioso) {
-  if (!navigator.geolocation) { if (!silencioso) { estadoPueblo = 'elegir'; renderNegocios(); } return; }
+  if (!navigator.geolocation) { if (!silencioso) { estadoPueblo = 'sin_ubicacion'; errorUbicacion = 9; renderNegocios(); } return; }
   if (!silencioso) { estadoPueblo = 'buscando'; renderNegocios(); }
   try {
     const pos = await leerUbicacion();
     const p = puebloDeUbicacion(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
     if (p) { const cambio = puebloActual && puebloActual.id !== p.id; fijarPueblo(p, 'gps'); if (cambio) avisoCorto('📍 Te mostramos negocios de ' + p.nombre); }
     else if (!silencioso) { estadoPueblo = 'fuera'; puebloActual = null; document.getElementById('btnPueblo').classList.add('hidden'); document.getElementById('sinPueblo').textContent = 'Domicilio rápido'; renderNegocios(); }
-  } catch (e) { if (!silencioso) { estadoPueblo = 'elegir'; renderNegocios(); } }
+  } catch (e) { if (!silencioso) { estadoPueblo = 'sin_ubicacion'; errorUbicacion = e.code || 2; puebloActual = null; document.getElementById('btnPueblo').classList.add('hidden'); renderNegocios(); } }
 }
 async function iniciarPueblo(desdeEnlace) {
   let guardado = null; try { guardado = JSON.parse(localStorage.getItem('pide_pueblo') || 'null'); } catch (e) {}
   const p = guardado && buscarPueblo(guardado.id);
   // Entró por el enlace de un negocio: se respeta su pueblo guardado; si no tiene, se usa el del negocio
-  if (desdeEnlace) { const pn = p || buscarPueblo(desdeEnlace.pueblo_id); if (pn) fijarPueblo(pn, p ? guardado.modo : 'manual'); return; }
-  if (p) {
-    fijarPueblo(p, guardado.modo);
-    // Si ya dio permiso de ubicación antes, se revisa en silencio por si cambió de pueblo
-    if (guardado.modo === 'gps' && navigator.permissions) navigator.permissions.query({name: 'geolocation'}).then(r => { if (r.state === 'granted') detectarPueblo(true); }).catch(() => {});
-    return;
-  }
-  if (pueblos.length === 1 && !navigator.geolocation) return fijarPueblo(pueblos[0], 'manual');
+  // Entró por el enlace de un negocio: se le muestra ese negocio (al pedir igual se revisa que esté en su zona)
+  if (desdeEnlace) { const pn = buscarPueblo(desdeEnlace.pueblo_id) || p; if (pn) { fijarPueblo(pn, 'enlace'); ubicarAlVolver = true; return; } }
+  // Siempre primero la ubicación: solo se muestran los negocios del pueblo donde está la persona
   detectarPueblo(false);
 }
-function listaPueblosHtml(accion) {
-  return `<div class="lista-pueblos">${conPueblos(pueblos).map(p => `<button class="${puebloActual && puebloActual.id === p.id ? 'act' : ''}" onclick="${accion}(${p.id})"><span>📍 ${esc(p.nombre)}${p.departamento ? `<small> · ${esc(p.departamento)}</small>` : ''}</span><small>${p.negocios} negocio${p.negocios === 1 ? '' : 's'}</small></button>`).join('')}</div>`;
-}
-function elegirPueblo(id) { const p = buscarPueblo(id); if (p) { fijarPueblo(p, 'manual'); cerrarOverlay('ovPueblo'); } }
 function abrirSelectorPueblo() {
-  document.getElementById('puebloCuerpo').innerHTML = `<h2>📍 Tu pueblo</h2><p style="font-size:14px;color:#4B5563">Te mostramos los negocios del pueblo donde estás.</p>
-    <button class="btn-naranja" onclick="cerrarOverlay('ovPueblo'); detectarPueblo(false)">📍 Usar mi ubicación</button>
-    <div style="font-size:13px;color:#6B7280;margin:14px 0 0">O elige tu pueblo:</div>${listaPueblosHtml('elegirPueblo')}`;
+  document.getElementById('puebloCuerpo').innerHTML = `<h2>📍 Tu pueblo</h2><p style="font-size:14px;color:#4B5563">Te mostramos los negocios del pueblo donde estás ahora, según la ubicación de tu celular.</p>
+    <button class="btn-naranja" onclick="cerrarOverlay('ovPueblo'); detectarPueblo(false)">📍 Actualizar mi ubicación</button>`;
   abrirOverlay('ovPueblo');
 }
 function pantallaPueblo() {
-  if (estadoPueblo === 'buscando') return `<div class="pantalla-pueblo"><div class="ico girando">📍</div><h2>Buscando tu pueblo…</h2><p>Si tu celular te pregunta, toca <b>Permitir</b> para ver los negocios cerca de ti.</p></div>`;
+  if (estadoPueblo === 'buscando') return `<div class="pantalla-pueblo"><div class="ico girando">📍</div><h2>Buscando tu ubicación…</h2><p>Tu celular te va a preguntar si compartes la ubicación: toca <b>Permitir</b> para ver los negocios de tu pueblo.</p></div>`;
   if (estadoPueblo === 'fuera') return `<div class="pantalla-pueblo"><div class="ico">🗺️</div><h2>PideYa todavía no llega a tu zona</h2>
     <p>Por ahora funcionamos en ${conPueblos(pueblos).map(p => '<b>' + esc(p.nombre) + '</b>').join(', ').replace(/, ([^,]*)$/, ' y $1') || 'pocos pueblos'}.</p>
     <p>Muy pronto llegaremos a más lugares. 🛵</p><button class="link-registro" style="margin-bottom:12px" onclick="abrirRegistro()">🏪 ¿Tienes un negocio en tu pueblo? Regístralo</button><button class="btn-gris" onclick="detectarPueblo(false)">Volver a revisar mi ubicación</button></div>`;
-  return `<div class="pantalla-pueblo"><div class="ico">📍</div><h2>¿En qué pueblo estás?</h2>
-    <p>No pudimos ver tu ubicación. Elige tu pueblo para ver sus negocios:</p>${listaPueblosHtml('elegirPueblo')}
-    <button class="btn-gris" onclick="detectarPueblo(false)">📍 Intentar con mi ubicación</button></div>`;
+  const esIOSu = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const como = errorUbicacion === 1
+    ? (esIOSu ? '<p style="text-align:left">Para activarla:<br>1. Toca <b>aA</b> junto a la dirección de la página.<br>2. Elige <b>Configuración del sitio web</b> → <b>Ubicación</b> → <b>Permitir</b>.<br>3. Si no aparece, ve a Ajustes → Privacidad → Localización y actívala para Safari.</p>'
+      : '<p style="text-align:left">Para activarla:<br>1. Toca el <b>candado 🔒</b> (o ⓘ) junto a la dirección de la página.<br>2. Entra a <b>Permisos</b> → <b>Ubicación</b> y elige <b>Permitir</b>.<br>3. Vuelve aquí y toca el botón de abajo.</p>')
+    : errorUbicacion === 9 ? '<p>Tu navegador no permite compartir la ubicación. Abre la página en <b>Chrome</b> o <b>Safari</b>.</p>'
+    : '<p>No pudimos obtener tu ubicación. Revisa que el <b>GPS</b> (Ubicación) de tu celular esté encendido e inténtalo otra vez.</p>';
+  return `<div class="pantalla-pueblo"><div class="ico">📍</div><h2>Necesitamos tu ubicación</h2>
+    <p>Así te mostramos los negocios del pueblo donde estás. Solo la usamos para eso.</p>${como}
+    <button class="btn-naranja" style="margin-top:12px" onclick="detectarPueblo(false)">📍 Compartir mi ubicación</button></div>`;
 }
 async function cargarNegocios() {
   try {
@@ -916,6 +913,7 @@ function buscarProductos(ps) {
   return res.sort((a, b) => (b.abierto - a.abierto) || (a.p.agotado - b.p.agotado) || (b.enNombre - a.enNombre) || a.p.precio - b.p.precio).slice(0, 40);
 }
 function renderNegocios() {
+  if (ubicarAlVolver && !negocioActual) { ubicarAlVolver = false; return detectarPueblo(false); }
   if (estadoPueblo !== 'listo' || !puebloActual) {
     document.getElementById('cats').innerHTML = '';
     document.getElementById('listaNegocios').innerHTML = pantallaPueblo();
