@@ -422,10 +422,16 @@ app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
   if (b.acepta_terminos !== '1') err('Debes aceptar los términos y la política de privacidad');
   const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1', [usuario]);
   if (ex.rows.length) err('Ese usuario ya existe, elige otro');
+  // Ubicación del celular con el que se registra (se hace estando en el negocio)
+  const lat = parseFloat(b.lat), lng = parseFloat(b.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos la ubicación del negocio. Activa la ubicación y haz el registro estando en el negocio.');
+  if (lat < -5 || lat > 14 || lng < -82 || lng > -66) err('Esa ubicación no está en Colombia. Haz el registro estando en el negocio.');
+  let pz = null;
+  try { pz = (await puebloParaUbicacion(lat, lng)) || (await puebloParaUbicacion(lat, lng, pueblo)); } catch (e) { console.log('Registro: no se pudo asignar pueblo', e.message); }
   const imgId = await guardarImagen(req.file);
-  await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace, estado, dueno, pueblo_solicitado, registrado_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,'pendiente',$8,$9, now())`, [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre), dueno, pueblo]);
-  console.log('Nuevo negocio registrado (pendiente):', nombre, '-', pueblo);
+  await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace, estado, dueno, pueblo_solicitado, registrado_at, lat, lng, pueblo_id)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'pendiente',$8,$9, now(), $10, $11, $12)`, [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre), dueno, pueblo, lat, lng, pz ? pz.id : null]);
+  console.log('Nuevo negocio registrado (pendiente):', nombre, '-', pueblo, '->', pz ? pz.nombre : 'sin pueblo');
   res.json({ ok: true });
 }));
 

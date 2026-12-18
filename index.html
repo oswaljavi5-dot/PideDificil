@@ -655,6 +655,9 @@ function abrirRegistro() {
     <label>Nombre del negocio</label><input id="rgNombre" maxlength="80" placeholder="Ej: Hamburguesas El Flaco">
     <label>Categoría</label><select id="rgCat" class="campo"></select>
     <label>Pueblo donde está el negocio</label><input id="rgPueblo" maxlength="60" placeholder="Ej: El Difícil" value="${puebloActual ? esc(puebloActual.nombre) : ''}">
+    <label>Ubicación del negocio</label>
+    <div class="aviso ambar" style="font-size:13px;margin:0">📍 Usamos la ubicación de este celular: <b>haz el registro estando en el negocio</b>.<div id="rgUbic" style="margin-top:6px;font-weight:600">Buscando tu ubicación…</div>
+      <button type="button" class="btn-gris" id="rgUbicBtn" style="margin-top:8px;padding:8px" onclick="tomarUbicacionRegistro()">📍 Tomar ubicación otra vez</button></div>
     <label>Tu nombre (dueño o encargado)</label><input id="rgDueno" maxlength="80" placeholder="Ej: Carlos Pérez">
     <label>WhatsApp del negocio</label><input id="rgWhats" inputmode="numeric" maxlength="20" placeholder="Ej: 3001234567">
     <label>Usuario para entrar (sin espacios)</label><input id="rgUser" maxlength="40" autocapitalize="none" placeholder="Ej: elflaco">
@@ -666,22 +669,43 @@ function abrirRegistro() {
     <button class="btn-naranja" id="btnRegistro" onclick="enviarRegistro()">Enviar registro</button>`;
   opcionesCategoria('rgCat', '');
   abrirOverlay('ovRegistro'); document.getElementById('ovRegistro').scrollTop = 0;
+  rgPos = null; tomarUbicacionRegistro();
+}
+let rgPos = null;
+async function tomarUbicacionRegistro() {
+  const el = document.getElementById('rgUbic'); if (!el) return null;
+  if (!navigator.geolocation) { el.textContent = '❌ Tu navegador no permite usar la ubicación. Abre la página en Chrome o Safari.'; return null; }
+  el.textContent = 'Buscando tu ubicación…'; el.style.color = '';
+  try {
+    const pos = await leerUbicacion();
+    rgPos = {lat: pos.coords.latitude, lng: pos.coords.longitude, precision: pos.coords.accuracy};
+    const p = typeof puebloDeUbicacion === 'function' ? puebloDeUbicacion(rgPos.lat, rgPos.lng, rgPos.precision) : null;
+    el.textContent = '✅ Ubicación tomada' + (p ? ' (' + p.nombre + ')' : '') + (rgPos.precision > 150 ? ` · precisión ${Math.round(rgPos.precision)} m: si puedes, sal a un lugar abierto y tómala otra vez` : '');
+    el.style.color = '#047857';
+    const pu = document.getElementById('rgPueblo'); if (p && pu && !pu.value.trim()) pu.value = p.nombre;
+    return rgPos;
+  } catch (e) {
+    rgPos = null; el.style.color = '#B91C1C';
+    el.textContent = e.code === 1 ? '❌ Debes permitir la ubicación en el navegador (toca el candado junto a la dirección) y tomarla otra vez.' : '❌ No pudimos obtener tu ubicación. Revisa que el GPS esté encendido y tómala otra vez.';
+    return null;
+  }
 }
 async function enviarRegistro() {
   const v = id => document.getElementById(id).value.trim();
   if (v('rgPass') !== document.getElementById('rgPass2').value.trim()) return mostrar('rgMsg', 'Las dos claves no coinciden');
   if (!document.getElementById('rgAcepto').checked) return mostrar('rgMsg', 'Debes aceptar los términos y la política de privacidad');
   const btn = document.getElementById('btnRegistro'); btn.disabled = true; btn.textContent = 'Enviando…'; mostrar('rgMsg', '');
+  if (!rgPos && !(await tomarUbicacionRegistro())) { btn.disabled = false; btn.textContent = 'Enviar registro'; return mostrar('rgMsg', 'Necesitamos la ubicación del negocio. Permite la ubicación y haz el registro estando en el negocio.'); }
   try {
     const f = new FormData();
     [['nombre', 'rgNombre'], ['categoria', 'rgCat'], ['pueblo', 'rgPueblo'], ['dueno', 'rgDueno'], ['whatsapp', 'rgWhats'], ['usuario', 'rgUser'], ['clave', 'rgPass']].forEach(([k, id]) => f.append(k, v(id)));
-    f.append('acepta_terminos', '1');
+    f.append('acepta_terminos', '1'); f.append('lat', rgPos.lat); f.append('lng', rgPos.lng);
     const arch = document.getElementById('rgImg').files[0]; if (arch) f.append('img', await comprimir(arch, 1000, 0.8), 'portada.jpg');
     await api('/registro', {method: 'POST', form: f});
     const usuario = v('rgUser').toLowerCase();
     document.getElementById('registroCuerpo').innerHTML = `<div class="ubic"><div class="ico">🎉</div><h2>¡Recibimos tu registro!</h2>
       <p>Vamos a revisarlo y te escribiremos por WhatsApp cuando esté aprobado.</p>
-      <p>Mientras tanto entra con tu usuario <b>${esc(usuario)}</b> y tu clave para <b>armar tu menú, subir tu QR de pago y guardar la ubicación</b> del negocio.</p></div>
+      <p>Mientras tanto entra con tu usuario <b>${esc(usuario)}</b> y tu clave para <b>armar tu menú y subir tu QR de pago</b>. La ubicación del negocio ya quedó guardada.</p></div>
       <button class="btn-naranja" onclick="cerrarOverlay('ovRegistro'); irPanel(); document.getElementById('loginUser').value='${esc(usuario)}'; document.getElementById('loginPass').focus()">Entrar a mi panel</button>
       <button class="btn-gris" onclick="cerrarOverlay('ovRegistro')">Cerrar</button>`;
   } catch (e) { mostrar('rgMsg', e.message); btn.disabled = false; btn.textContent = 'Enviar registro'; }
