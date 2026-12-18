@@ -413,9 +413,8 @@ app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
   limitar('registro:' + req.ip, 5, 60 * 60e3);
   const b = req.body || {};
   const { nombre, whatsapp } = datosNegocioValidos(b), categoria = await categoriaValida(b.categoria);
-  const dueno = texto(b.dueno, 80), pueblo = texto(b.pueblo, 60), usuario = texto(b.usuario, 40).toLowerCase(), clave = String(b.clave || '');
+  const dueno = texto(b.dueno, 80), usuario = texto(b.usuario, 40).toLowerCase(), clave = String(b.clave || '');
   if (dueno.length < 3) err('Escribe tu nombre (el del dueño o encargado)');
-  if (pueblo.length < 3) err('Escribe el pueblo donde está el negocio');
   if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) err('El usuario debe tener mínimo 3 letras o números, sin espacios');
   if (usuario === ADMIN_USER) err('Ese usuario no está disponible');
   if (clave.length < 6) err('La clave debe tener mínimo 6 caracteres');
@@ -427,11 +426,11 @@ app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos la ubicación del negocio. Activa la ubicación y haz el registro estando en el negocio.');
   if (lat < -5 || lat > 14 || lng < -82 || lng > -66) err('Esa ubicación no está en Colombia. Haz el registro estando en el negocio.');
   let pz = null;
-  try { pz = (await puebloParaUbicacion(lat, lng)) || (await puebloParaUbicacion(lat, lng, pueblo)); } catch (e) { console.log('Registro: no se pudo asignar pueblo', e.message); }
+  try { pz = await puebloParaUbicacion(lat, lng); } catch (e) { console.log('Registro: no se pudo asignar pueblo', e.message); }
   const imgId = await guardarImagen(req.file);
   await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace, estado, dueno, pueblo_solicitado, registrado_at, lat, lng, pueblo_id)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,'pendiente',$8,$9, now(), $10, $11, $12)`, [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre), dueno, pueblo, lat, lng, pz ? pz.id : null]);
-  console.log('Nuevo negocio registrado (pendiente):', nombre, '-', pueblo, '->', pz ? pz.nombre : 'sin pueblo');
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'pendiente',$8,$9, now(), $10, $11, $12)`, [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre), dueno, pz ? pz.nombre : null, lat, lng, pz ? pz.id : null]);
+  console.log('Nuevo negocio registrado (pendiente):', nombre, '->', pz ? pz.nombre : 'sin pueblo (lo asigna el admin)');
   res.json({ ok: true });
 }));
 
@@ -543,7 +542,7 @@ app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async 
 // ---------- admin ----------
 app.get('/api/admin/negocios', soloAdmin, h(async (req, res) => {
   const r = await q(`SELECT n.id, n.nombre, n.usuario, n.categoria, n.whatsapp, n.enlace, (n.qr_id IS NOT NULL) AS tiene_qr,
-      n.pueblo_id, (SELECT nombre FROM pueblos WHERE id=n.pueblo_id) AS pueblo, (n.lat IS NOT NULL) AS tiene_ubicacion,
+      n.pueblo_id, (SELECT nombre FROM pueblos WHERE id=n.pueblo_id) AS pueblo, (n.lat IS NOT NULL) AS tiene_ubicacion, n.lat, n.lng,
       n.estado, n.dueno, n.pueblo_solicitado, n.motivo_rechazo, n.registrado_at,
       (SELECT count(*)::int FROM productos p WHERE p.negocio_id=n.id) AS productos,
       (SELECT count(*)::int FROM pedidos o WHERE o.negocio_id=n.id) AS pedidos
@@ -686,6 +685,27 @@ app.delete('/api/admin/categorias-producto/:id', soloAdmin, h(async (req, res) =
   if (uso.rows[0].n) err(`No se puede borrar: la usan ${uso.rows[0].n} producto(s). Cámbiales la categoría primero.`);
   await q('DELETE FROM categorias_producto WHERE id=$1', [entero(req.params.id)]);
   res.json({ ok: true });
+}));
+// El admin asigna (o cambia) el pueblo de un negocio
+app.put('/api/admin/negocios/:id/pueblo', soloAdmin, h(async (req, res) => {
+  const puebloId = await puebloValido((req.body || {}).pueblo_id);
+  if (!puebloId) err('Elige el pueblo');
+  const r = await q('UPDATE negocios SET pueblo_id=$1 WHERE id=$2', [puebloId, entero(req.params.id)]);
+  if (!r.rowCount) err('Ese negocio no existe', 404);
+  res.json({ ok: true });
+}));
+// El admin crea un pueblo con centro en la ubicación de un negocio (cuando el pueblo no existe todavía)
+app.post('/api/admin/pueblos', soloAdmin, h(async (req, res) => {
+  const b = req.body || {}, nombre = texto(b.nombre, 60), dep = texto(b.departamento, 60);
+  if (nombre.length < 3) err('Escribe el nombre del pueblo');
+  const n = (await q('SELECT lat, lng FROM negocios WHERE id=$1', [entero(b.negocio_id)])).rows[0];
+  if (!n) err('Ese negocio no existe', 404);
+  if (n.lat == null) err('Ese negocio todavía no tiene ubicación. Pídele que la guarde desde su panel (pestaña Negocio) estando en el local.');
+  const todos = await q('SELECT * FROM pueblos');
+  if (todos.rows.find(x => sinTildes(x.nombre) === sinTildes(nombre) && distanciaKm(n.lat, n.lng, x.lat, x.lng) <= 30)) err('Ya existe un pueblo con ese nombre cerca. Elígelo de la lista.');
+  const c = await centroDelPueblo(nombre, dep, n.lat, n.lng);
+  const r = await q('INSERT INTO pueblos (nombre, departamento, lat, lng, radio_km) VALUES ($1,$2,$3,$4,5) RETURNING *', [nombre, dep, c.lat, c.lng]);
+  res.json(puebloPublico(r.rows[0]));
 }));
 // Pueblos: el admin los puede renombrar, ajustar el radio o borrar (si no tienen negocios)
 app.put('/api/admin/pueblos/:id', soloAdmin, h(async (req, res) => {
@@ -872,9 +892,10 @@ app.put('/api/mi-negocio/ubicacion', soloNegocio, h(async (req, res) => {
   const b = req.body || {}, lat = parseFloat(b.lat), lng = parseFloat(b.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Ubicación no válida');
   if (lat < -5 || lat > 14 || lng < -82 || lng > -66) err('Esa ubicación no está en Colombia. Guárdala estando en el negocio.');
-  const pueblo = await puebloParaUbicacion(lat, lng, b.pueblo_nombre);
-  if (!pueblo) return res.json({ ok: false, necesita_nombre: true });
-  await q('UPDATE negocios SET lat=$1, lng=$2, pueblo_id=$3 WHERE id=$4', [lat, lng, pueblo.id, req.negocioId]);
+  let pueblo = null;
+  try { pueblo = await puebloParaUbicacion(lat, lng); } catch (e) { console.log('Ubicación: no se pudo asignar pueblo', e.message); }
+  const r = await q('UPDATE negocios SET lat=$1, lng=$2, pueblo_id=COALESCE($3, pueblo_id) WHERE id=$4 RETURNING pueblo_id', [lat, lng, pueblo ? pueblo.id : null, req.negocioId]);
+  if (!pueblo && r.rows[0].pueblo_id) pueblo = (await q('SELECT * FROM pueblos WHERE id=$1', [r.rows[0].pueblo_id])).rows[0];
   res.json({ ok: true, pueblo: puebloPublico(pueblo) });
 }));
 app.put('/api/mi-negocio/datos', soloNegocio, h(async (req, res) => {

@@ -654,7 +654,6 @@ function abrirRegistro() {
     <p style="font-size:13px;color:#4B5563">Llena tus datos. Revisamos cada registro y, cuando lo aprobemos, tu negocio aparecerá a los clientes de tu pueblo. Mientras tanto ya puedes entrar y armar tu menú.</p>
     <label>Nombre del negocio</label><input id="rgNombre" maxlength="80" placeholder="Ej: Hamburguesas El Flaco">
     <label>Categoría</label><select id="rgCat" class="campo"></select>
-    <label>Pueblo donde está el negocio</label><input id="rgPueblo" maxlength="60" placeholder="Ej: El Difícil" value="${puebloActual ? esc(puebloActual.nombre) : ''}">
     <label>Ubicación del negocio</label>
     <div class="aviso ambar" style="font-size:13px;margin:0">📍 Usamos la ubicación de este celular: <b>haz el registro estando en el negocio</b>.<div id="rgUbic" style="margin-top:6px;font-weight:600">Buscando tu ubicación…</div>
       <button type="button" class="btn-gris" id="rgUbicBtn" style="margin-top:8px;padding:8px" onclick="tomarUbicacionRegistro()">📍 Tomar ubicación otra vez</button></div>
@@ -682,7 +681,6 @@ async function tomarUbicacionRegistro() {
     const p = typeof puebloDeUbicacion === 'function' ? puebloDeUbicacion(rgPos.lat, rgPos.lng, rgPos.precision) : null;
     el.textContent = '✅ Ubicación tomada' + (p ? ' (' + p.nombre + ')' : '') + (rgPos.precision > 150 ? ` · precisión ${Math.round(rgPos.precision)} m: si puedes, sal a un lugar abierto y tómala otra vez` : '');
     el.style.color = '#047857';
-    const pu = document.getElementById('rgPueblo'); if (p && pu && !pu.value.trim()) pu.value = p.nombre;
     return rgPos;
   } catch (e) {
     rgPos = null; el.style.color = '#B91C1C';
@@ -698,7 +696,7 @@ async function enviarRegistro() {
   if (!rgPos && !(await tomarUbicacionRegistro())) { btn.disabled = false; btn.textContent = 'Enviar registro'; return mostrar('rgMsg', 'Necesitamos la ubicación del negocio. Permite la ubicación y haz el registro estando en el negocio.'); }
   try {
     const f = new FormData();
-    [['nombre', 'rgNombre'], ['categoria', 'rgCat'], ['pueblo', 'rgPueblo'], ['dueno', 'rgDueno'], ['whatsapp', 'rgWhats'], ['usuario', 'rgUser'], ['clave', 'rgPass']].forEach(([k, id]) => f.append(k, v(id)));
+    [['nombre', 'rgNombre'], ['categoria', 'rgCat'], ['dueno', 'rgDueno'], ['whatsapp', 'rgWhats'], ['usuario', 'rgUser'], ['clave', 'rgPass']].forEach(([k, id]) => f.append(k, v(id)));
     f.append('acepta_terminos', '1'); f.append('lat', rgPos.lat); f.append('lng', rgPos.lng);
     const arch = document.getElementById('rgImg').files[0]; if (arch) f.append('img', await comprimir(arch, 1000, 0.8), 'portada.jpg');
     await api('/registro', {method: 'POST', form: f});
@@ -1526,8 +1524,20 @@ function irTabAdmin(cual) {
   window.scrollTo(0, 0);
 }
 let pueblosAdmin = [];
-function opcionesPueblo(sel, actual) {
-  document.getElementById(sel).innerHTML = '<option value="">Se asigna con la ubicación del negocio</option>' +
+const OPC_NUEVO_PUEBLO = '<option value="nuevo">➕ Crear pueblo nuevo en la ubicación del negocio…</option>';
+// Si el admin eligió "crear pueblo nuevo", lo crea y devuelve su id
+async function puebloElegido(valor, negocioId) {
+  if (valor !== 'nuevo') return valor;
+  const n = negociosAdmin.find(x => x.id === negocioId);
+  if (n && !n.tiene_ubicacion) throw new Error('Este negocio todavía no tiene ubicación. Pídele que la guarde desde su panel (pestaña Negocio) estando en el local.');
+  const nombre = prompt('Nombre del pueblo nuevo (su centro será la ubicación de ' + (n ? n.nombre : 'este negocio') + '):');
+  if (!nombre || !nombre.trim()) throw new Error('Escribe el nombre del pueblo');
+  const dep = prompt('Departamento (opcional):', 'Magdalena');
+  const p = await api('/admin/pueblos', {method: 'POST', body: {nombre: nombre.trim(), departamento: (dep || '').trim(), negocio_id: negocioId}});
+  return String(p.id);
+}
+function opcionesPueblo(sel, actual, conNuevo) {
+  document.getElementById(sel).innerHTML = '<option value="">' + (actual ? 'Sin pueblo' : 'Elige el pueblo') + '</option>' + (conNuevo ? OPC_NUEVO_PUEBLO : '') +
     pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === actual ? 'selected' : ''}>📍 ${esc(p.nombre)}${p.departamento ? ' · ' + esc(p.departamento) : ''}</option>`).join('');
 }
 async function renderAdmin() {
@@ -1536,15 +1546,30 @@ async function renderAdmin() {
   negociosAdmin = lista;
   pintarSolicitudes(lista.filter(n => n.estado === 'pendiente'));
   const rechazados = lista.filter(n => n.estado === 'rechazado');
-  lista = lista.filter(n => n.estado === 'activo');
+  lista = lista.filter(n => n.estado === 'activo').sort((a, b) => (a.pueblo_id ? 1 : 0) - (b.pueblo_id ? 1 : 0));
+  const sinPueblo = lista.filter(n => !n.pueblo_id);
   if (!document.getElementById('nuevoCat').value) opcionesCategoria('nuevoCat', '');
   document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
     `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">${n.pueblo ? '📍 ' + esc(n.pueblo) : '<b style="color:#991B1B">📍 Sin pueblo (no aparece a los clientes)</b>'} • Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
+      ${n.pueblo_id ? '' : `<div class="aviso rojo" style="margin:8px 0 0;font-size:13px">Este negocio no le aparece a ningún cliente. ${n.tiene_ubicacion ? `<a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">Ver su ubicación en el mapa</a>` : 'Todavía no guarda su ubicación.'}
+        <div style="display:flex;gap:6px;margin-top:6px"><select id="asPueblo${n.id}" class="campo" style="margin:0;flex:1">${'<option value="">Elige el pueblo</option>' + OPC_NUEVO_PUEBLO + pueblosAdmin.map(p => `<option value="${p.id}">📍 ${esc(p.nombre)}</option>`).join('')}</select><button class="add" style="margin:0;white-space:nowrap" onclick="asignarPueblo(${n.id})">Asignar</button></div></div>`}
       <div class="acc-neg"><button class="pill" onclick="editarNegocioAdmin(${n.id})">✏️ Editar</button><button class="pill" onclick="claveNegocioAdmin(${n.id})">🔑 Nueva clave</button>${n.enlace ? `<a class="pill" style="text-decoration:none" href="/${esc(n.enlace)}" target="_blank">👁️ Ver</a>` : ''}<button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')
     : '<p style="color:#888">Todavía no has creado negocios.</p>';
+  if (sinPueblo.length) document.getElementById('listaAdmin').insertAdjacentHTML('afterbegin', `<div class="aviso rojo" style="font-size:14px">⚠️ <b>${sinPueblo.length} negocio${sinPueblo.length === 1 ? '' : 's'} sin pueblo</b>: no ${sinPueblo.length === 1 ? 'le aparece' : 'les aparecen'} a ningún cliente. Asígnales su pueblo abajo.</div>`);
   if (rechazados.length) document.getElementById('listaAdmin').innerHTML += `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:#6B7280">Registros rechazados (${rechazados.length})</summary>
     ${rechazados.map(n => `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b> <span style="font-size:12px;color:#777">· ${esc(n.pueblo_solicitado || '')} · ${esc(n.dueno || '')}${n.motivo_rechazo ? ' · Motivo: ' + esc(n.motivo_rechazo) : ''}</span>
       <div class="acc-neg"><button class="pill ok" onclick="aprobarNegocio(${n.id})">✓ Aprobar de todos modos</button><button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')}</details>`;
+}
+async function asignarPueblo(id) {
+  const n = negociosAdmin.find(x => x.id === id), sel = document.getElementById('asPueblo' + id);
+  try {
+    if (!sel.value) throw new Error('Elige el pueblo');
+    const pid = await puebloElegido(sel.value, id);
+    await api('/admin/negocios/' + id + '/pueblo', {method: 'PUT', body: {pueblo_id: pid}});
+    await renderAdmin();
+    const p = pueblosAdmin.find(x => String(x.id) === String(pid));
+    mostrar('adminMsg', `${n ? n.nombre : 'El negocio'} ya aparece a los clientes de ${p ? p.nombre : 'su pueblo'}.`, 'ok');
+  } catch (e) { alert(e.message); }
 }
 function pintarSolicitudes(pend) {
   document.getElementById('cardSolicitudes').classList.toggle('hidden', !pend.length);
@@ -1554,20 +1579,22 @@ function pintarSolicitudes(pend) {
     const sugerido = n.pueblo_id || (pueblosPorNombre(n.pueblo_solicitado) || {}).id || null;
     const msj = encodeURIComponent(`Hola ${n.dueno || ''}, te escribimos de PideYa por el registro de ${n.nombre}.`);
     return `<div class="solicitud"><b style="font-size:16px">${esc(n.nombre)}</b> <span style="font-size:12px;color:#92400E">· ${n.registrado_at ? esc(fechaCorta(n.registrado_at)) : ''}</span>
-      <div class="dato">${icono(n.categoria)} ${esc(n.categoria)} · 📍 ${esc(n.pueblo_solicitado || 'sin pueblo')}</div>
+      <div class="dato">${icono(n.categoria)} ${esc(n.categoria)} · 📍 ${n.pueblo ? esc(n.pueblo) : '<b style="color:#991B1B">pueblo sin reconocer: elígelo abajo</b>'}${n.tiene_ubicacion ? ` · <a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">ver en el mapa</a>` : ''}</div>
       <div class="dato">👤 ${esc(n.dueno || '')} · 📱 ${esc(n.whatsapp)} · Usuario: <b>${esc(n.usuario)}</b></div>
       <div class="dato">${n.productos} productos · ${n.tiene_qr ? 'QR subido' : 'sin QR'} · ${n.tiene_ubicacion ? 'ubicación guardada' : 'sin ubicación'}</div>
       <label style="font-size:12px;margin-top:6px">Pueblo al aprobar</label>
-      <select id="apPueblo${n.id}" class="campo">${'<option value="">Se asigna con la ubicación del negocio</option>' + pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === sugerido ? 'selected' : ''}>📍 ${esc(p.nombre)}</option>`).join('')}</select>
+      <select id="apPueblo${n.id}" class="campo">${'<option value="">Elige el pueblo</option>' + OPC_NUEVO_PUEBLO + pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === sugerido ? 'selected' : ''}>📍 ${esc(p.nombre)}</option>`).join('')}</select>
       <div class="acc-neg"><button class="add" onclick="aprobarNegocio(${n.id})">✓ Aprobar</button><button class="btn-rojo" onclick="rechazarNegocio(${n.id})">✕ Rechazar</button>
         <a class="pill" style="text-decoration:none" href="https://wa.me/${esc(n.whatsapp)}?text=${msj}" target="_blank" rel="noopener">💬 WhatsApp</a></div></div>`;
   }).join('');
 }
 async function aprobarNegocio(id) {
   const n = negociosAdmin.find(x => x.id === id), sel = document.getElementById('apPueblo' + id);
+  if (sel && !sel.value && !(n && n.pueblo_id)) return alert('Elige primero el pueblo del negocio');
   if (!confirm(`¿Aprobar ${n ? n.nombre : 'este negocio'}? Aparecerá a los clientes de su pueblo.`)) return;
   try {
-    await api('/admin/negocios/' + id + '/aprobar', {method: 'POST', body: {pueblo_id: sel ? sel.value : ''}});
+    const pid = sel ? await puebloElegido(sel.value, id) : '';
+    await api('/admin/negocios/' + id + '/aprobar', {method: 'POST', body: {pueblo_id: pid}});
     await renderAdmin();
     mostrar('adminMsg', `${n ? n.nombre : 'El negocio'} quedó aprobado. Avísale por WhatsApp que ya puede recibir pedidos.`, 'ok');
   } catch (e) { alert(e.message); }
@@ -1589,12 +1616,13 @@ function editarNegocioAdmin(id) {
     <div id="edMsg" class="msg"></div>
     <button class="btn-naranja" onclick="guardarNegocioAdmin(${id})">Guardar cambios</button>
     <button class="btn-gris" onclick="cerrarOverlay('ovEditar')">Cancelar</button>`;
-  opcionesCategoria('edCat', n.categoria); opcionesPueblo('edPueblo', n.pueblo_id); abrirOverlay('ovEditar');
+  opcionesCategoria('edCat', n.categoria); opcionesPueblo('edPueblo', n.pueblo_id, true); abrirOverlay('ovEditar');
 }
 async function guardarNegocioAdmin(id) {
   const v = x => document.getElementById(x).value;
   try {
-    await api('/admin/negocios/' + id, {method: 'PUT', body: {nombre: v('edNombre'), usuario: v('edUsuario'), whatsapp: v('edWhats'), categoria: v('edCat'), pueblo_id: v('edPueblo')}});
+    const pid = await puebloElegido(v('edPueblo'), id);
+    await api('/admin/negocios/' + id, {method: 'PUT', body: {nombre: v('edNombre'), usuario: v('edUsuario'), whatsapp: v('edWhats'), categoria: v('edCat'), pueblo_id: pid}});
     cerrarOverlay('ovEditar'); await renderAdmin(); mostrar('adminMsg', 'Negocio actualizado', 'ok');
   } catch (e) { mostrar('edMsg', e.message); }
 }
@@ -1856,15 +1884,10 @@ async function guardarUbicacionNegocio() {
   mostrar('ubicMsg', 'Buscando tu ubicación…', 'ok');
   try {
     const pos = await leerUbicacion(), body = {lat: pos.coords.latitude, lng: pos.coords.longitude};
-    let r = await api('/mi-negocio/ubicacion', {method: 'PUT', body});
-    if (r.necesita_nombre) {
-      const nombre = prompt('No pudimos reconocer el pueblo de esta ubicación.\n¿En qué pueblo está tu negocio?');
-      if (!nombre || !nombre.trim()) return mostrar('ubicMsg', 'Escribe el nombre del pueblo para guardar la ubicación');
-      r = await api('/mi-negocio/ubicacion', {method: 'PUT', body: {...body, pueblo_nombre: nombre.trim()}});
-    }
+    const r = await api('/mi-negocio/ubicacion', {method: 'PUT', body});
     await renderNegocioPanel(false);
     const pend = datosNegocio && datosNegocio.estado === 'pendiente';
-    mostrar('ubicMsg', !r.pueblo ? 'Ubicación guardada' : pend ? `Ubicación guardada (${r.pueblo.nombre}). Cuando aprobemos tu registro, aparecerás a los clientes de ese pueblo.` : `Ubicación guardada. Tu negocio aparece a los clientes de ${r.pueblo.nombre}.`, 'ok');
+    mostrar('ubicMsg', !r.pueblo ? 'Ubicación guardada. El administrador te asignará tu pueblo pronto.' : pend ? `Ubicación guardada (${r.pueblo.nombre}). Cuando aprobemos tu registro, aparecerás a los clientes de ese pueblo.` : `Ubicación guardada. Tu negocio aparece a los clientes de ${r.pueblo.nombre}.`, 'ok');
   } catch (e) {
     mostrar('ubicMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
   }
