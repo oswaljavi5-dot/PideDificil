@@ -88,6 +88,7 @@ async function iniciarDB() {
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS terminos_at TIMESTAMPTZ;
            CREATE TABLE IF NOT EXISTS categorias (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0);`);
   await q(`CREATE TABLE IF NOT EXISTS categorias_producto (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0)`);
+  await q(`ALTER TABLE productos ADD COLUMN IF NOT EXISTS adicionales JSONB NOT NULL DEFAULT '[]'`);
   await q(`CREATE TABLE IF NOT EXISTS pueblos (
              id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, departamento TEXT NOT NULL DEFAULT '',
              lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, radio_km REAL NOT NULL DEFAULT 5,
@@ -379,7 +380,7 @@ app.get('/api/pueblos', h(async (req, res) => {
 app.get('/api/salud', h(async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); }));
 
 // ---------- público ----------
-const productoPublico = p => ({ id: p.id, nombre: p.nombre, precio: p.precio, descripcion: p.descripcion, seccion: p.seccion, img: urlImg(p.img_id), agotado: p.agotado });
+const productoPublico = p => ({ id: p.id, nombre: p.nombre, precio: p.precio, descripcion: p.descripcion, seccion: p.seccion, img: urlImg(p.img_id), agotado: p.agotado, adicionales: p.adicionales || [] });
 
 app.get('/api/negocios', h(async (req, res) => {
   const [ns, ps] = await Promise.all([
@@ -481,8 +482,14 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
     const p = pr.rows.find(x => x.id === entero(it.id)), cant = entero(it.cantidad);
     if (!p || p.agotado) err('Uno de los productos se agotó o ya no está. Revisa tu pedido.');
     if (!(cant >= 1 && cant <= 99)) err('Cantidad no válida');
-    const previo = items.find(x => x.id === p.id);
-    if (previo) previo.cantidad += cant; else items.push({ id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
+    const pedidosAd = Array.isArray(it.adicionales) ? it.adicionales.map(x => sinTildes(x)) : [];
+    const disp = p.adicionales || [];
+    if (pedidosAd.some(x => !disp.some(a => sinTildes(a.nombre) === x))) err('Uno de los adicionales de ' + p.nombre + ' ya no está. Revisa tu pedido.');
+    const ads = disp.filter(a => pedidosAd.includes(sinTildes(a.nombre))).map(a => ({ nombre: a.nombre, precio: a.precio }));
+    const unidad = p.precio + ads.reduce((s, a) => s + a.precio, 0), clave = ads.map(a => a.nombre).join('|');
+    const previo = items.find(x => x.id === p.id && (x.adicionales || []).map(a => a.nombre).join('|') === clave);
+    if (previo) previo.cantidad += cant;
+    else items.push(ads.length ? { id: p.id, nombre: p.nombre, precio: unidad, base: p.precio, adicionales: ads, cantidad: cant } : { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
   }
   const dom = calcularDomicilio(n, lat, lng);
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
@@ -520,7 +527,7 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
   const p = r.rows[0];
   if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
-    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con,
+    items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad, adicionales: i.adicionales || [] })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con,
     eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado });
 }));
 // El cliente pide que le avisemos los cambios de su pedido
@@ -1022,7 +1029,7 @@ app.get('/api/mi-negocio/contabilidad.csv', soloNegocio, h(async (req, res) => {
   const c = v => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const filas = [['Fecha', 'Hora', 'Código', 'Cliente', 'Teléfono', 'Método de pago', 'Estado', 'Productos', 'Valor productos', 'Domicilio', 'Total', 'Cuenta como ingreso']];
   for (const o of r.rows) filas.push([o.f, o.hr, o.codigo, o.cliente_nombre, o.cliente_tel, o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia',
-    ESTADOS[o.estado] || o.estado, o.items.map(i => i.cantidad + 'x ' + i.nombre).join(', '), o.total - o.domicilio, o.domicilio, o.total, o.cuenta ? 'Sí' : 'No']);
+    ESTADOS[o.estado] || o.estado, o.items.map(i => i.cantidad + 'x ' + i.nombre + ((i.adicionales || []).length ? ' (+ ' + i.adicionales.map(a => a.nombre).join(', ') + ')' : '')).join(', '), o.total - o.domicilio, o.domicilio, o.total, o.cuenta ? 'Sí' : 'No']);
   res.set('Content-Type', 'text/csv; charset=utf-8').set('Content-Disposition', `attachment; filename="contabilidad-${desde}-a-${hasta}.csv"`)
     .send('\ufeff' + filas.map(f => f.map(c).join(';')).join('\r\n'));
 }));
@@ -1032,13 +1039,31 @@ async function datosProducto(body) {
   const nombre = texto(body.nombre, 80), precio = entero(body.precio);
   if (nombre.length < 2) err('Escribe el nombre del producto');
   if (!(precio > 0 && precio <= 10000000)) err('Escribe un precio válido');
-  return { nombre, precio, descripcion: texto(body.descripcion, 200), seccion: await categoriaProductoValida(body.seccion) };
+  return { nombre, precio, descripcion: texto(body.descripcion, 200), seccion: await categoriaProductoValida(body.seccion), adicionales: adicionalesValidos(body.adicionales) };
+}
+// Adicionales de un producto: [{nombre, precio}] (máx. 20). Precio 0 = adicional gratis (ej: "Sin cebolla")
+function adicionalesValidos(v) {
+  let lista = [];
+  if (v === undefined || v === null || v === '') return [];
+  try { lista = typeof v === 'string' ? JSON.parse(v) : v; } catch { err('Los adicionales llegaron dañados'); }
+  if (!Array.isArray(lista)) err('Los adicionales llegaron dañados');
+  const out = [];
+  for (const a of lista) {
+    const nombre = texto(a && a.nombre, 50), precio = entero(a && a.precio === '' ? 0 : a && a.precio);
+    if (!nombre && !a.precio) continue;                       // fila vacía
+    if (nombre.length < 2) err('Escribe el nombre de cada adicional');
+    if (!(precio >= 0 && precio <= 1000000)) err('Revisa el precio del adicional "' + nombre + '"');
+    if (out.some(x => sinTildes(x.nombre) === sinTildes(nombre))) err('El adicional "' + nombre + '" está repetido');
+    out.push({ nombre, precio });
+  }
+  if (out.length > 20) err('Máximo 20 adicionales por producto');
+  return out;
 }
 app.post('/api/productos', soloNegocio, conArchivo('img'), h(async (req, res) => {
   const d = await datosProducto(req.body);
   const imgId = await guardarImagen(req.file);
-  const r = await q(`INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-    [req.negocioId, d.nombre, d.precio, d.descripcion, d.seccion, imgId]);
+  const r = await q(`INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id, adicionales) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+    [req.negocioId, d.nombre, d.precio, d.descripcion, d.seccion, imgId, JSON.stringify(d.adicionales)]);
   res.json({ id: r.rows[0].id });
 }));
 app.put('/api/productos/:id', soloNegocio, conArchivo('img'), h(async (req, res) => {
@@ -1049,8 +1074,8 @@ app.put('/api/productos/:id', soloNegocio, conArchivo('img'), h(async (req, res)
   const viejo = imgId;
   if (req.file) imgId = await guardarImagen(req.file);
   else if (req.body.quitar_img === '1') imgId = null;
-  await q('UPDATE productos SET nombre=$1, precio=$2, descripcion=$3, seccion=$4, img_id=$5 WHERE id=$6',
-    [d.nombre, d.precio, d.descripcion, d.seccion, imgId, id]);
+  await q('UPDATE productos SET nombre=$1, precio=$2, descripcion=$3, seccion=$4, img_id=$5, adicionales=$7 WHERE id=$6',
+    [d.nombre, d.precio, d.descripcion, d.seccion, imgId, id, JSON.stringify(d.adicionales)]);
   if (viejo && viejo !== imgId) await borrarImagen(viejo);
   res.json({ ok: true });
 }));

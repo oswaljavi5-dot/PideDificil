@@ -52,6 +52,15 @@
   .item img,.item .mini{width:64px;height:64px;border-radius:10px;object-fit:cover;flex-shrink:0}
   .mini{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:24px}
   .item b{color:var(--verde);display:block}
+  .adic-linea{display:block;font-size:12px;color:#047857;font-weight:500;margin-top:1px;line-height:1.3}
+  .adic-fila{display:flex;gap:6px;align-items:center}
+  .adic-fila input{margin:4px 0!important}
+  .adic-fila .n{flex:1 1 auto;min-width:0} .adic-fila .p{flex:0 0 110px}
+  .adic-fila .x{flex:0 0 auto;background:#FEE2E2;color:#991B1B;border:none;border-radius:10px;width:38px;height:40px;cursor:pointer;font-size:16px}
+  .hoja label.op-adic{display:flex;align-items:center;gap:10px;padding:13px 4px;border-top:1px solid #eee;cursor:pointer;font-size:15px;color:#111;margin:0}
+  .op-adic input{width:20px;height:20px;accent-color:var(--verde);flex-shrink:0}
+  .op-adic span{flex:1} .op-adic b{color:var(--verde-oscuro);font-size:14px;white-space:nowrap}
+  .personalizable{display:inline-block;font-size:11px;color:#047857;background:#D1FAE5;border-radius:8px;padding:1px 7px;margin-left:4px;font-weight:600}
   .desc{display:block;font-size:12px;color:#6B7280;margin:2px 0 3px;line-height:1.3;font-weight:400}
   .add{background:var(--verde);color:white;border:none;padding:9px 14px;border-radius:20px;cursor:pointer;font-weight:bold;white-space:nowrap}
   .add:disabled{background:#D1D5DB;color:#6B7280;cursor:not-allowed}
@@ -323,6 +332,7 @@
 <button id="avisoVersion" onclick="location.reload()" style="display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:95;background:#1D4ED8;color:white;border:none;border-radius:20px;padding:10px 18px;font-size:14px;font-weight:700;box-shadow:0 6px 20px #0005;cursor:pointer;font-family:inherit">✨ Hay una versión nueva · Toca para actualizar</button>
 <div class="overlay" id="ovRegistro"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovRegistro')" aria-label="Cerrar">×</button><div id="registroCuerpo"></div></div></div>
 <div class="overlay" id="ovPueblo"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovPueblo')" aria-label="Cerrar">×</button><div id="puebloCuerpo"></div></div></div>
+<div class="overlay" id="ovAdic"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovAdic')" aria-label="Cerrar">×</button><div id="adicCuerpo"></div></div></div>
 <div class="overlay" id="ovCarrito"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovCarrito')" aria-label="Cerrar">×</button>
   <h2>🛒 Tu carrito</h2><div id="negocioCarrito" style="font-size:14px;color:var(--verde-oscuro);font-weight:600;margin:-4px 0 6px"></div>
   <div id="lista"></div>
@@ -559,6 +569,11 @@
       <div class="contador" id="contDesc">0 / 200</div>
       <label>Categoría del producto (sección del menú)</label>
       <select id="prodSeccion" class="campo"><option value="">Sin categoría</option></select>
+      <label style="margin-top:12px"><b>➕ Adicionales (opcional)</b></label>
+      <p style="font-size:12px;color:#6B7280;margin:2px 0 4px">Lo que el cliente puede agregarle a este producto, con su precio. Ej: Queso extra $2.000, Tocineta $3.000. Pon 0 si es gratis (ej: Sin cebolla).</p>
+      <div id="prodAdics"></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px"><button type="button" class="pill" onclick="filaAdicional()">+ Agregar adicional</button>
+        <select id="copiarAdics" class="campo" style="flex:1;min-width:150px;margin:0;padding:7px;font-size:13px" onchange="copiarAdicionales(this)"></select></div>
       <label>Foto del plato (puedes tomarla con la cámara)</label>
       <input id="prodFoto" type="file" accept="image/*" onchange="elegirFoto(this)">
       <div class="foto-prev" id="fotoPrev"><img id="fotoPrevImg" alt="Vista previa"><button type="button" onclick="quitarFoto()">Quitar foto</button></div>
@@ -574,6 +589,10 @@
 
 <script>
 // ---------- utilidades ----------
+// Adicionales de un ítem de pedido o carrito: "+ Queso extra, Tocineta"
+const adicTexto = i => (i.adicionales || []).map(a => typeof a === 'string' ? a : a.nombre).join(', ');
+const nomItem = i => esc(i.nombre) + (adicTexto(i) ? `<span class="adic-linea">+ ${esc(adicTexto(i))}</span>` : '');
+const nomItemTxt = i => i.nombre + (adicTexto(i) ? ' (+ ' + adicTexto(i) + ')' : '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => '$' + Number(n).toLocaleString('es-CO');
 const NOMBRES_DIA = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
@@ -956,7 +975,7 @@ function abrirNegocio(id, productoId, desdeHistorial) {
   const prods = grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Otros')}</div>` : '') +
     g.items.map(p => {
       const bloqueado = !e.abierto || p.agotado;
-      return `<div class="item ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b></div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
+      return `<div class="item ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b>${(p.adicionales || []).length ? '<span class="personalizable">➕ Con adicionales</span>' : ''}</div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
     }).join('')).join('');
   document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${n.enlace ? `<button class="compartir" onclick="compartirNegocio('${esc(n.id)}')">🔗 Compartir este negocio</button>` : ''}${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">${textoDomicilio(n)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
@@ -982,25 +1001,53 @@ function filtrar() {
 function limpiarBusqueda() { document.getElementById('buscador').value = ''; filtrar(); document.getElementById('buscador').focus(); }
 function filtrarCat(cat) { categoriaActual = cat; renderNegocios(); }
 
-function agregar(pid) {
+const claveCarrito = (pid, ads) => pid + (ads && ads.length ? '~' + ads.join('|') : '');
+function precioConAdic(p, ads) { return p.precio + (ads || []).reduce((s, nom) => { const a = (p.adicionales || []).find(x => x.nombre === nom); return s + (a ? a.precio : 0); }, 0); }
+let adicElegidos = null;
+function abrirAdicionales(pid) {
+  const p = negocioActual && negocioActual.productos.find(x => x.id === pid); if (!p) return;
+  adicElegidos = {pid, cant: 1};
+  document.getElementById('adicCuerpo').innerHTML = `<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p style="font-size:13px;color:#6B7280;margin-top:-4px">${esc(p.descripcion)}</p>` : ''}
+    <div style="font-size:14px;margin:6px 0 4px">Precio: <b>${money(p.precio)}</b></div>
+    <div style="font-weight:700;margin:12px 0 2px">¿Le agregas algo? <span style="font-weight:400;color:#6B7280;font-size:13px">(opcional)</span></div>
+    ${p.adicionales.map((a, i) => `<label class="op-adic"><input type="checkbox" data-i="${i}" onchange="totalAdicionales()"><span>${esc(a.nombre)}</span><b>${a.precio ? '+ ' + money(a.precio) : 'Gratis'}</b></label>`).join('')}
+    <div style="display:flex;align-items:center;justify-content:space-between;margin:16px 0 6px"><span style="font-weight:600">Cantidad</span>
+      <div class="cantidad"><button aria-label="Quitar uno" onclick="cantAdicional(-1)">−</button><span id="adicCant">1</span><button aria-label="Agregar uno" onclick="cantAdicional(1)">+</button></div></div>
+    <button class="btn-pedir" id="btnAdicAgregar" onclick="confirmarAdicionales()"></button>`;
+  totalAdicionales(); abrirOverlay('ovAdic');
+}
+function adicMarcados() {
+  const p = negocioActual.productos.find(x => x.id === adicElegidos.pid);
+  return [...document.querySelectorAll('#adicCuerpo .op-adic input:checked')].map(c => p.adicionales[+c.dataset.i].nombre);
+}
+function totalAdicionales() {
+  const p = negocioActual.productos.find(x => x.id === adicElegidos.pid);
+  document.getElementById('adicCant').textContent = adicElegidos.cant;
+  document.getElementById('btnAdicAgregar').textContent = 'Agregar al carrito · ' + money(precioConAdic(p, adicMarcados()) * adicElegidos.cant);
+}
+function cantAdicional(d) { adicElegidos.cant = Math.max(1, Math.min(99, adicElegidos.cant + d)); totalAdicionales(); }
+function confirmarAdicionales() { const ads = adicMarcados(), c = adicElegidos.cant; cerrarOverlay('ovAdic'); agregar(adicElegidos.pid, ads, c); }
+function agregar(pid, ads, cant) {
   const n = negocioActual; if (!n) return;
   const p = n.productos.find(x => x.id === pid);
   if (!p || p.agotado || !estado(n).abierto) return;
+  if (ads === undefined && (p.adicionales || []).length) return abrirAdicionales(pid);
   if (negocioCarritoId && String(negocioCarritoId) !== String(n.id)) {
     const otro = buscarNegocio(negocioCarritoId);
     if (!confirm('Ya tienes un pedido de ' + (otro ? otro.nombre : 'otro negocio') + '. ¿Borrarlo y pedir solo en ' + n.nombre + '?')) return;
     vaciar();
   }
   negocioCarritoId = n.id;
-  if (!carrito[pid]) carrito[pid] = {id: pid, nombre: p.nombre, precio: p.precio, cant: 0};
-  carrito[pid].cant++;
+  ads = ads || []; const k = claveCarrito(pid, ads);
+  if (!carrito[k]) carrito[k] = {k, id: pid, nombre: p.nombre, precio: precioConAdic(p, ads), adicionales: ads, cant: 0};
+  carrito[k].cant = Math.min(99, carrito[k].cant + (cant || 1));
   actualizarCarrito();
   const b = document.getElementById('btnCarrito'); b.classList.remove('salta'); void b.offsetWidth; b.classList.add('salta');
   avisoCorto('🛒 ' + p.nombre + ' agregado');
 }
-function quitar(pid) {
-  if (!carrito[pid]) return;
-  if (--carrito[pid].cant <= 0) delete carrito[pid];
+function quitar(k) {
+  if (!carrito[k]) return;
+  if (--carrito[k].cant <= 0) delete carrito[k];
   if (!Object.keys(carrito).length) negocioCarritoId = null;
   actualizarCarrito();
 }
@@ -1014,8 +1061,8 @@ function actualizarCarrito() {
     ? items.map(i => {
         const p = n && n.productos.find(x => x.id === i.id);
         return `<div class="linea-carrito">${p && p.img ? `<img src="${esc(p.img)}" alt="">` : `<div class="mini">${icono(n ? n.categoria : '')}</div>`}
-          <div class="txt">${esc(i.nombre)}<b>${money(i.precio * i.cant)}</b>${i.cant > 1 ? `<span style="font-size:12px;color:#6B7280">${money(i.precio)} c/u</span>` : ''}</div>
-          <div class="cantidad"><button aria-label="Quitar uno" onclick="quitar(${i.id})">−</button><span>${i.cant}</span><button aria-label="Agregar uno" onclick="sumar(${i.id})">+</button></div></div>`;
+          <div class="txt">${nomItem(i)}<b>${money(i.precio * i.cant)}</b>${i.cant > 1 ? `<span style="font-size:12px;color:#6B7280">${money(i.precio)} c/u</span>` : ''}</div>
+          <div class="cantidad"><button aria-label="Quitar uno" data-k="${esc(i.k)}" onclick="quitar(this.dataset.k)">−</button><span>${i.cant}</span><button aria-label="Agregar uno" data-k="${esc(i.k)}" onclick="sumar(this.dataset.k)">+</button></div></div>`;
       }).join('')
     : '<div class="carrito-vacio"><div style="font-size:42px">🛒</div>Tu carrito está vacío.<br>Entra a un negocio y toca <b>+ Agregar</b>.</div>';
   document.getElementById('negocioCarrito').textContent = n ? n.nombre : '';
@@ -1030,11 +1077,11 @@ function actualizarCarrito() {
   if (carritoListo) try { localStorage.setItem('pide_carrito', JSON.stringify({negocio: negocioCarritoId, items: carrito})); } catch (e) {}
 }
 function abrirCarrito() { actualizarCarrito(); abrirOverlay('ovCarrito'); }
-function sumar(pid) {
-  const n = buscarNegocio(negocioCarritoId), p = n && n.productos.find(x => x.id === pid);
-  if (!carrito[pid] || !p || p.agotado) return;
-  if (carrito[pid].cant >= 99) return;
-  carrito[pid].cant++; actualizarCarrito();
+function sumar(k) {
+  const i = carrito[k], n = buscarNegocio(negocioCarritoId), p = i && n && n.productos.find(x => x.id === i.id);
+  if (!i || !p || p.agotado) return;
+  if (i.cant >= 99) return;
+  i.cant++; actualizarCarrito();
 }
 // El carrito se guarda en el celular, así no se pierde si se cierra la página
 let carritoListo = false;
@@ -1043,7 +1090,12 @@ function recuperarCarrito() {
   try {
     const g = JSON.parse(localStorage.getItem('pide_carrito') || 'null'), n = g && buscarNegocio(g.negocio);
     if (!n || !g.items) return;
-    Object.values(g.items).forEach(i => { const p = n.productos.find(x => x.id === i.id); if (p && !p.agotado) carrito[i.id] = {id: i.id, nombre: p.nombre, precio: p.precio, cant: Math.min(99, i.cant)}; });
+    Object.values(g.items).forEach(i => {
+      const p = n.productos.find(x => x.id === i.id), ads = i.adicionales || [];
+      if (!p || p.agotado || ads.some(a => !(p.adicionales || []).some(x => x.nombre === a))) return;
+      const k = claveCarrito(i.id, ads);
+      carrito[k] = {k, id: i.id, nombre: p.nombre, precio: precioConAdic(p, ads), adicionales: ads, cant: Math.min(99, i.cant)};
+    });
     if (Object.keys(carrito).length) negocioCarritoId = n.id;
     actualizarCarrito();
   } catch (e) {}
@@ -1111,7 +1163,11 @@ async function pedir() {
   const e = estado(n);
   if (!e.abierto) return alert(n.nombre + ' no está recibiendo pedidos ahora. ' + e.texto + '.');
   const quitados = [];
-  Object.values(carrito).forEach(i => { const p = n.productos.find(x => x.id === i.id); if (!p || p.agotado) { quitados.push(i.nombre); delete carrito[i.id]; } else { i.precio = p.precio; i.nombre = p.nombre; } });
+  Object.entries(carrito).forEach(([k, i]) => {
+    const p = n.productos.find(x => x.id === i.id), ads = i.adicionales || [];
+    if (!p || p.agotado || ads.some(a => !(p.adicionales || []).some(x => x.nombre === a))) { quitados.push(nomItemTxt(i)); delete carrito[k]; }
+    else { i.precio = precioConAdic(p, ads); i.nombre = p.nombre; }
+  });
   if (quitados.length) {
     if (!Object.keys(carrito).length) negocioCarritoId = null;
     actualizarCarrito();
@@ -1125,7 +1181,7 @@ async function pedir() {
   const sub = subtotalCarrito(), total = sub + dom.valor;
   document.getElementById('checkoutCuerpo').innerHTML = `
     <h2>Confirma tu pedido</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
-    <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
+    <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${nomItem(i)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
       <div class="l" style="color:#555"><span>Domicilio${kmTexto(dom.km)}</span><span>${money(dom.valor)}</span></div>
       <div class="l t"><span>Total a pagar</span><span>${money(total)}</span></div></div>
     <label>Tu nombre</label><input id="cNombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej: Carlos Pérez">
@@ -1201,7 +1257,7 @@ async function enviarPedido(negocioId, total) {
   try {
     const f = new FormData();
     f.append('negocio_id', negocioId);
-    f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant}))));
+    f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant, adicionales: i.adicionales || []}))));
     f.append('nombre', nombre); f.append('telefono', tel); f.append('direccion', dir); f.append('notas', v('cNotas'));
     f.append('total_esperado', total);
     if (!ubicacion) throw new Error('Necesitamos tu ubicación. Cierra esta ventana y vuelve a tocar "Hacer pedido".');
@@ -1280,7 +1336,7 @@ async function consultarPedido(silencioso) {
       ${p.estado === 'en_camino' && llega ? `<div class="eta">🛵 Llega aproximadamente a las <b>${esc(llega)}</b></div>` : ''}
       ${activo ? '<div id="avisosCliente"></div>' : ''}
       <div class="lin">${lineaPago(p)}</div>
-      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
+      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
       <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
       ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
       <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
@@ -2038,8 +2094,8 @@ function datosComanda(o) {
 function htmlComanda(o, modo, papel) {
   const d = datosComanda(o);
   const items = o.items.map(i => modo === 'cocina'
-    ? `<div class="item-c">${i.cantidad} x ${esc(i.nombre)}</div>`
-    : `<div class="fila-t"><span>${i.cantidad} x ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('');
+    ? `<div class="item-c">${i.cantidad} x ${esc(i.nombre)}${adicTexto(i) ? `<div style="font-weight:400;padding-left:10px">+ ${esc(adicTexto(i))}</div>` : ''}</div>`
+    : `<div class="fila-t"><span>${i.cantidad} x ${esc(nomItemTxt(i))}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('');
   const nota = o.notas ? `<div class="nota">NOTA: ${esc(o.notas)}</div>` : '';
   if (modo === 'cocina') return `<div class="ticket p${papel}">
     <div class="c g">COMANDA</div><div class="c">${esc(d.negocio)}</div>
@@ -2062,7 +2118,7 @@ function textoComanda(o, modo) {
   const d = datosComanda(o), L = [];
   if (modo === 'cocina') {
     L.push('*COMANDA · ' + d.negocio + '*', 'Pedido *' + o.codigo + '* · ' + fechaHora(o.creado), '');
-    o.items.forEach(i => L.push('*' + i.cantidad + ' x ' + i.nombre + '*'));
+    o.items.forEach(i => { L.push('*' + i.cantidad + ' x ' + i.nombre + '*'); if (adicTexto(i)) L.push('   + ' + adicTexto(i)); });
     if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
     L.push('', 'Para: ' + o.cliente_nombre);
   } else {
@@ -2070,7 +2126,7 @@ function textoComanda(o, modo) {
       '👤 ' + o.cliente_nombre, '📞 ' + o.cliente_tel, '📍 ' + o.cliente_dir);
     if (o.lat != null) L.push('🗺️ https://www.google.com/maps?q=' + o.lat + ',' + o.lng);
     L.push('');
-    o.items.forEach(i => L.push(i.cantidad + ' x ' + i.nombre + ' — ' + money(i.precio * i.cantidad)));
+    o.items.forEach(i => L.push(i.cantidad + ' x ' + nomItemTxt(i) + ' — ' + money(i.precio * i.cantidad)));
     if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
     L.push('', 'Productos: ' + money(d.productos), 'Domicilio: ' + money(o.domicilio), '*TOTAL: ' + money(o.total) + '*', 'Pago: ' + d.pago);
     if (d.llega) L.push('Llega: ~' + d.llega);
@@ -2130,7 +2186,7 @@ function renderPedidos(pedidos, primera) {
       <div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>
       <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
       ${o.estado === 'en_camino' ? `<div class="lin" style="color:#5B21B6;font-weight:600">🛵 En camino${horaLlegada(o) ? ' · llega ~' + esc(horaLlegada(o)) : ''}</div>` : ''}
-      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${esc(i.nombre)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div></div>
+      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div></div>
       <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
       ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
@@ -2185,7 +2241,7 @@ function marcarEntregado(id) { if (confirm('¿Marcar este pedido como entregado?
 function renderProductos(n) {
   const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
   document.getElementById('listaProductosNegocio').innerHTML = n.productos.length ? grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Otros')}</div>` : '') +
-    g.items.map(p => `<div class="prod-row ${p.agotado ? 'agotado' : ''}"><div class="info nom">${p.img ? `<img class="thumb" src="${esc(p.img)}" alt="" loading="lazy">` : '<div class="thumb vacio">🍽️</div>'}<div style="min-width:0">${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion.length > 70 ? p.descripcion.slice(0, 70) + '…' : p.descripcion)}</span>` : ''}<b style="color:#0E9F6E;display:block">${money(p.precio)}</b></div></div><div class="acciones"><button class="pill ${p.agotado ? 'warn' : 'ok'}" onclick="alternarAgotado(${p.id}, ${!p.agotado})">${p.agotado ? 'Agotado · activar' : 'Disponible'}</button><button class="pill" onclick="editarProducto(${p.id})">Editar</button><button class="del" onclick="eliminarProducto(${p.id})">Eliminar</button></div></div>`).join('')).join('')
+    g.items.map(p => `<div class="prod-row ${p.agotado ? 'agotado' : ''}"><div class="info nom">${p.img ? `<img class="thumb" src="${esc(p.img)}" alt="" loading="lazy">` : '<div class="thumb vacio">🍽️</div>'}<div style="min-width:0">${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion.length > 70 ? p.descripcion.slice(0, 70) + '…' : p.descripcion)}</span>` : ''}<b style="color:#0E9F6E;display:block">${money(p.precio)}</b>${(p.adicionales || []).length ? `<span class="adic-linea">➕ ${p.adicionales.length} adicional${p.adicionales.length === 1 ? '' : 'es'}: ${esc(p.adicionales.slice(0, 3).map(a => a.nombre).join(', '))}${p.adicionales.length > 3 ? '…' : ''}</span>` : ''}</div></div><div class="acciones"><button class="pill ${p.agotado ? 'warn' : 'ok'}" onclick="alternarAgotado(${p.id}, ${!p.agotado})">${p.agotado ? 'Agotado · activar' : 'Disponible'}</button><button class="pill" onclick="editarProducto(${p.id})">Editar</button><button class="del" onclick="eliminarProducto(${p.id})">Eliminar</button></div></div>`).join('')).join('')
     : '<p style="color:#888">Aún no tienes productos. Agrega el primero arriba.</p>';
 }
 let fotoNueva = null, fotoActual = '', quitarImg = false, editandoId = null;
@@ -2201,10 +2257,34 @@ async function elegirFoto(input) {
 }
 function quitarFoto() { fotoNueva = null; quitarImg = true; document.getElementById('prodFoto').value = ''; verPrevia(); }
 function contarDesc() { document.getElementById('contDesc').textContent = document.getElementById('prodDesc').value.length + ' / 200'; }
+// --- adicionales del producto (panel del negocio) ---
+function filaAdicional(a) {
+  const d = document.createElement('div'); d.className = 'adic-fila';
+  d.innerHTML = `<input class="n" maxlength="50" placeholder="Ej: Queso extra"><input class="p" type="number" inputmode="numeric" min="0" placeholder="Precio"><button type="button" class="x" aria-label="Quitar adicional" onclick="this.parentNode.remove()">✕</button>`;
+  if (a) { d.querySelector('.n').value = a.nombre; d.querySelector('.p').value = a.precio; }
+  document.getElementById('prodAdics').appendChild(d);
+  if (!a) d.querySelector('.n').focus();
+}
+function leerAdicionales() {
+  return [...document.querySelectorAll('#prodAdics .adic-fila')].map(f => ({nombre: f.querySelector('.n').value.trim(), precio: f.querySelector('.p').value.trim()}))
+    .filter(a => a.nombre || a.precio);
+}
+function pintarAdicionalesForm(lista) {
+  document.getElementById('prodAdics').innerHTML = ''; (lista || []).forEach(filaAdicional);
+  const otros = ((datosNegocio && datosNegocio.productos) || []).filter(p => p.id !== editandoId && (p.adicionales || []).length);
+  const sel = document.getElementById('copiarAdics');
+  sel.innerHTML = '<option value="">📋 Copiar adicionales de…</option>' + otros.map(p => `<option value="${p.id}">${esc(p.nombre)} (${p.adicionales.length})</option>`).join('');
+  sel.style.display = otros.length ? '' : 'none';
+}
+function copiarAdicionales(sel) {
+  const p = datosNegocio.productos.find(x => String(x.id) === sel.value); sel.value = ''; if (!p) return;
+  const ya = leerAdicionales().map(a => sinTildes(a.nombre));
+  p.adicionales.filter(a => !ya.includes(sinTildes(a.nombre))).forEach(filaAdicional);
+}
 function limpiarFormProducto() {
   editandoId = null; fotoNueva = null; fotoActual = ''; quitarImg = false;
   ['prodNombre','prodPrecio','prodDesc','prodFoto'].forEach(id => document.getElementById(id).value = '');
-  opcionesCatProd('');
+  opcionesCatProd(''); pintarAdicionalesForm([]);
   document.getElementById('tituloForm').textContent = '➕ Agregar producto';
   document.getElementById('btnProducto').textContent = 'Guardar producto';
   document.getElementById('btnCancelarEdicion').classList.add('hidden');
@@ -2214,7 +2294,7 @@ function editarProducto(id) {
   const p = datosNegocio.productos.find(x => x.id === id); if (!p) return;
   irTab('productos'); limpiarFormProducto(); editandoId = id; fotoActual = p.img || '';
   document.getElementById('prodNombre').value = p.nombre; document.getElementById('prodPrecio').value = p.precio;
-  document.getElementById('prodDesc').value = p.descripcion || ''; opcionesCatProd(p.seccion || '');
+  document.getElementById('prodDesc').value = p.descripcion || ''; opcionesCatProd(p.seccion || ''); pintarAdicionalesForm(p.adicionales);
   document.getElementById('tituloForm').textContent = '✏️ Editando: ' + p.nombre;
   document.getElementById('btnProducto').textContent = 'Guardar cambios';
   document.getElementById('btnCancelarEdicion').classList.remove('hidden');
@@ -2227,6 +2307,7 @@ async function guardarProducto() {
     const f = new FormData(), editando = editandoId !== null;
     f.append('nombre', document.getElementById('prodNombre').value); f.append('precio', document.getElementById('prodPrecio').value);
     f.append('descripcion', document.getElementById('prodDesc').value); f.append('seccion', document.getElementById('prodSeccion').value);
+    f.append('adicionales', JSON.stringify(leerAdicionales()));
     if (fotoNueva) f.append('img', fotoNueva, 'foto.jpg'); else if (editando && quitarImg) f.append('quitar_img', '1');
     await api(editando ? '/productos/' + editandoId : '/productos', {method: editando ? 'PUT' : 'POST', form: f});
     limpiarFormProducto(); await renderNegocioPanel(false);
