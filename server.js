@@ -120,10 +120,22 @@ async function iniciarDB() {
   }
   const sinEnlace = await q('SELECT id, nombre FROM negocios WHERE enlace IS NULL ORDER BY id');
   for (const n of sinEnlace.rows) await q('UPDATE negocios SET enlace=$1 WHERE id=$2', [await enlaceLibre(n.nombre), n.id]);
+  await corregirCentrosDePueblos();
   await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
 
+// Si ningún negocio de un pueblo queda dentro de su zona (centro mal ubicado), el centro pasa a ser el promedio de sus negocios
+async function corregirCentrosDePueblos() {
+  const ps = await q('SELECT * FROM pueblos');
+  for (const p of ps.rows) {
+    const ns = (await q('SELECT lat, lng FROM negocios WHERE pueblo_id=$1 AND lat IS NOT NULL', [p.id])).rows;
+    if (!ns.length || ns.some(n => distanciaKm(n.lat, n.lng, p.lat, p.lng) <= p.radio_km)) continue;
+    const lat = ns.reduce((a, n) => a + n.lat, 0) / ns.length, lng = ns.reduce((a, n) => a + n.lng, 0) / ns.length;
+    await q('UPDATE pueblos SET lat=$1, lng=$2 WHERE id=$3', [lat, lng, p.id]);
+    console.log('Centro del pueblo corregido:', p.nombre, '->', lat.toFixed(5), lng.toFixed(5));
+  }
+}
 // ---------- pueblos ----------
 // Un pueblo se crea solo cuando un negocio guarda su ubicación y no cae dentro de ningún pueblo existente.
 // El nombre se busca en OpenStreetMap (Nominatim); si no responde, se le pide al negocio que lo escriba.
@@ -145,9 +157,10 @@ async function nominatim(ruta) {
 }
 async function nombreDelLugar(lat, lng) {
   try {
-    const j = await nominatim(`reverse?format=jsonv2&zoom=12&addressdetails=1&lat=${lat}&lon=${lng}`);
+    const j = await nominatim(`reverse?format=jsonv2&zoom=14&addressdetails=1&lat=${lat}&lon=${lng}`);
     const a = j.address || {};
-    const nombre = a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb || a.county;
+    // Primero el pueblo o corregimiento donde está el negocio; el municipio solo si no hay nada más cercano
+    const nombre = a.village || a.town || a.city || a.hamlet || a.suburb || a.municipality || a.county;
     return nombre ? { nombre: texto(nombre, 60), departamento: texto(a.state || '', 60) } : null;
   } catch (e) { console.error('No se pudo buscar el nombre del pueblo:', e.message); return null; }
 }
@@ -156,7 +169,8 @@ async function centroDelPueblo(nombre, departamento, lat, lng) {
     const j = await nominatim(`search?format=jsonv2&limit=1&countrycodes=co&q=${encodeURIComponent([nombre, departamento].filter(Boolean).join(', '))}`);
     if (j[0]) {
       const c = { lat: parseFloat(j[0].lat), lng: parseFloat(j[0].lon) };
-      if (distanciaKm(c.lat, c.lng, lat, lng) <= 15) return c;   // si el centro encontrado queda lejos, se usa la ubicación del negocio
+      // Solo se usa si queda muy cerca del negocio; si no (p. ej. el centro de todo el municipio), el centro es el negocio
+      if (distanciaKm(c.lat, c.lng, lat, lng) <= 2.5) return c;
     }
   } catch (e) {}
   return { lat, lng };
@@ -714,6 +728,11 @@ app.put('/api/admin/pueblos/:id', soloAdmin, h(async (req, res) => {
   if (!(radio >= 1 && radio <= 40)) err('El radio debe estar entre 1 y 40 km');
   const r = await q('UPDATE pueblos SET nombre=$1, departamento=$2, radio_km=$3 WHERE id=$4', [nombre, dep, radio, entero(req.params.id)]);
   if (!r.rowCount) err('Ese pueblo no existe', 404);
+  if (b.centro_negocio_id) {
+    const n = (await q('SELECT lat, lng FROM negocios WHERE id=$1 AND lat IS NOT NULL', [entero(b.centro_negocio_id)])).rows[0];
+    if (!n) err('Ese negocio no tiene ubicación guardada');
+    await q('UPDATE pueblos SET lat=$1, lng=$2 WHERE id=$3', [n.lat, n.lng, entero(req.params.id)]);
+  }
   res.json({ ok: true });
 }));
 app.delete('/api/admin/pueblos/:id', soloAdmin, h(async (req, res) => {

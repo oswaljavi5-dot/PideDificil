@@ -1686,13 +1686,15 @@ function editarPuebloAdmin(id) {
     <label>Departamento</label><input id="pbDep" maxlength="60" value="${esc(p.departamento)}">
     <label>Radio de la zona (km)</label><input id="pbRadio" type="number" min="1" max="40" step="0.5" value="${p.radio_km}">
     <p style="font-size:12px;color:#6B7280">Los clientes a menos de esa distancia del centro del pueblo ven sus negocios y pueden pedir.</p>
+    <label>Centro del pueblo</label><select id="pbCentro" class="campo"><option value="">Dejarlo donde está</option>${negociosAdmin.filter(n => n.tiene_ubicacion).map(n => `<option value="${n.id}">Poner el centro en ${esc(n.nombre)}${n.pueblo ? ' (' + esc(n.pueblo) + ')' : ''}</option>`).join('')}</select>
+    <p style="font-size:12px;color:#6B7280"><a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver el centro actual en el mapa</a>. Si los clientes de ese pueblo no ven sus negocios, pon el centro en uno de sus negocios.</p>
     <div id="edMsg" class="msg"></div>
     <button class="btn-naranja" onclick="guardarPuebloAdmin(${id})">Guardar</button><button class="btn-gris" onclick="cerrarOverlay('ovEditar')">Cancelar</button>`;
   abrirOverlay('ovEditar');
 }
 async function guardarPuebloAdmin(id) {
   const v = x => document.getElementById(x).value;
-  try { await api('/admin/pueblos/' + id, {method: 'PUT', body: {nombre: v('pbNombre'), departamento: v('pbDep'), radio_km: v('pbRadio')}}); cerrarOverlay('ovEditar'); await pintarPueblosAdmin(); mostrar('pueblosMsg', 'Pueblo actualizado', 'ok'); }
+  try { await api('/admin/pueblos/' + id, {method: 'PUT', body: {nombre: v('pbNombre'), departamento: v('pbDep'), radio_km: v('pbRadio'), centro_negocio_id: v('pbCentro') || undefined}}); cerrarOverlay('ovEditar'); await pintarPueblosAdmin(); mostrar('pueblosMsg', 'Pueblo actualizado', 'ok'); }
   catch (e) { mostrar('edMsg', e.message); }
 }
 async function borrarPueblo(id) {
