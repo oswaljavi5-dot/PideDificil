@@ -92,7 +92,12 @@ async function iniciarDB() {
              id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, departamento TEXT NOT NULL DEFAULT '',
              lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, radio_km REAL NOT NULL DEFAULT 5,
              creado TIMESTAMPTZ NOT NULL DEFAULT now());
-           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS pueblo_id INT REFERENCES pueblos(id) ON DELETE SET NULL;`);
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS pueblo_id INT REFERENCES pueblos(id) ON DELETE SET NULL;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS estado TEXT NOT NULL DEFAULT 'activo';
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS dueno TEXT;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS pueblo_solicitado TEXT;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS motivo_rechazo TEXT;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS registrado_at TIMESTAMPTZ;`);
   const hayPueblos = await q('SELECT count(*)::int AS n FROM pueblos');
   if (!hayPueblos.rows[0].n) {
     const r = await q('INSERT INTO pueblos (nombre, departamento, lat, lng, radio_km) VALUES ($1,$2,$3,$4,$5) RETURNING id',
@@ -193,7 +198,7 @@ async function categoriaValida(valor) {
 }
 
 // ---------- enlace directo de cada negocio (pidedificil.online/nombre-del-negocio) ----------
-const RESERVADOS = new Set(['api', 'img', 'sw.js', 'manifest.json', 'icono-192.png', 'icono-512.png', 'admin', 'panel', 'pedido', 'pedidos',
+const RESERVADOS = new Set(['registro', 'registrate', 'api', 'img', 'sw.js', 'manifest.json', 'icono-192.png', 'icono-512.png', 'admin', 'panel', 'pedido', 'pedidos',
   'negocio', 'negocios', 'login', 'salud', 'ayuda', 'terminos', 'privacidad', 'buscar', 'carrito', 'pidedificil']);
 const aEnlace = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
@@ -354,7 +359,7 @@ setTimeout(limpiarDatosViejos, 60e3).unref(); setInterval(limpiarDatosViejos, 24
 setInterval(() => { const t = Date.now(); for (const [k, v] of intentos) if (!v.some(x => t - x < 3600e3)) intentos.delete(k); }, 600e3).unref();
 
 app.get('/api/pueblos', h(async (req, res) => {
-  const r = await q(`SELECT p.*, (SELECT count(*)::int FROM negocios n WHERE n.pueblo_id=p.id) AS negocios FROM pueblos p ORDER BY p.nombre`);
+  const r = await q(`SELECT p.*, (SELECT count(*)::int FROM negocios n WHERE n.pueblo_id=p.id AND n.estado='activo') AS negocios FROM pueblos p ORDER BY p.nombre`);
   res.json(r.rows.map(p => ({ ...puebloPublico(p), negocios: p.negocios })));
 }));
 app.get('/api/salud', h(async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); }));
@@ -364,7 +369,7 @@ const productoPublico = p => ({ id: p.id, nombre: p.nombre, precio: p.precio, de
 
 app.get('/api/negocios', h(async (req, res) => {
   const [ns, ps] = await Promise.all([
-    q('SELECT * FROM negocios WHERE pueblo_id IS NOT NULL ORDER BY nombre'),
+    q(`SELECT * FROM negocios WHERE pueblo_id IS NOT NULL AND estado='activo' ORDER BY nombre`),
     q('SELECT * FROM productos ORDER BY seccion, id')
   ]);
   res.json(ns.rows.map(n => ({
@@ -391,13 +396,37 @@ app.post('/api/login', h(async (req, res) => {
     if (!ADMIN_PASS) err('El administrador aún no tiene clave. Configura ADMIN_PASS en Render.');
     if (igualSeguro(clave, ADMIN_PASS)) tipo = 'admin';
   } else {
-    const r = await q('SELECT id, clave_hash FROM negocios WHERE usuario=$1', [usuario]);
-    if (r.rows[0] && claveValida(clave, r.rows[0].clave_hash)) { tipo = 'negocio'; negocioId = r.rows[0].id; }
+    const r = await q('SELECT id, clave_hash, estado, motivo_rechazo FROM negocios WHERE usuario=$1', [usuario]);
+    if (r.rows[0] && claveValida(clave, r.rows[0].clave_hash)) {
+      if (r.rows[0].estado === 'rechazado') err('Tu registro no fue aprobado' + (r.rows[0].motivo_rechazo ? ': ' + r.rows[0].motivo_rechazo : '.') + ' Si crees que es un error, escríbenos.', 403);
+      tipo = 'negocio'; negocioId = r.rows[0].id;
+    }
   }
   if (!tipo) err('Usuario o clave incorrectos', 401);
   const token = crypto.randomBytes(32).toString('hex');
   await q('INSERT INTO sesiones (token, tipo, negocio_id) VALUES ($1,$2,$3)', [token, tipo, negocioId]);
   res.json({ token, tipo });
+}));
+
+// ---------- registro de negocios (queda pendiente hasta que el admin lo apruebe) ----------
+app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
+  limitar('registro:' + req.ip, 5, 60 * 60e3);
+  const b = req.body || {};
+  const { nombre, whatsapp } = datosNegocioValidos(b), categoria = await categoriaValida(b.categoria);
+  const dueno = texto(b.dueno, 80), pueblo = texto(b.pueblo, 60), usuario = texto(b.usuario, 40).toLowerCase(), clave = String(b.clave || '');
+  if (dueno.length < 3) err('Escribe tu nombre (el del dueño o encargado)');
+  if (pueblo.length < 3) err('Escribe el pueblo donde está el negocio');
+  if (!/^[a-z0-9._-]{3,40}$/.test(usuario)) err('El usuario debe tener mínimo 3 letras o números, sin espacios');
+  if (usuario === ADMIN_USER) err('Ese usuario no está disponible');
+  if (clave.length < 6) err('La clave debe tener mínimo 6 caracteres');
+  if (b.acepta_terminos !== '1') err('Debes aceptar los términos y la política de privacidad');
+  const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1', [usuario]);
+  if (ex.rows.length) err('Ese usuario ya existe, elige otro');
+  const imgId = await guardarImagen(req.file);
+  await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace, estado, dueno, pueblo_solicitado, registrado_at)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'pendiente',$8,$9, now())`, [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre), dueno, pueblo]);
+  console.log('Nuevo negocio registrado (pendiente):', nombre, '-', pueblo);
+  res.json({ ok: true });
 }));
 
 // ---------- pedidos (cliente) ----------
@@ -419,7 +448,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
 
   const nr = await q('SELECT * FROM negocios WHERE id=$1', [negocioId]);
   const n = nr.rows[0];
-  if (!n) err('Ese negocio ya no está disponible', 404);
+  if (!n || n.estado !== 'activo') err('Ese negocio ya no está disponible', 404);
   const pueblo = n.pueblo_id && (await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0];
   if (!pueblo) err('Este negocio todavía no está disponible para pedidos');
   const dist = distanciaKm(lat, lng, pueblo.lat, pueblo.lng);
@@ -509,6 +538,7 @@ app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async 
 app.get('/api/admin/negocios', soloAdmin, h(async (req, res) => {
   const r = await q(`SELECT n.id, n.nombre, n.usuario, n.categoria, n.whatsapp, n.enlace, (n.qr_id IS NOT NULL) AS tiene_qr,
       n.pueblo_id, (SELECT nombre FROM pueblos WHERE id=n.pueblo_id) AS pueblo, (n.lat IS NOT NULL) AS tiene_ubicacion,
+      n.estado, n.dueno, n.pueblo_solicitado, n.motivo_rechazo, n.registrado_at,
       (SELECT count(*)::int FROM productos p WHERE p.negocio_id=n.id) AS productos,
       (SELECT count(*)::int FROM pedidos o WHERE o.negocio_id=n.id) AS pedidos
     FROM negocios n ORDER BY n.nombre`);
@@ -559,6 +589,20 @@ app.put('/api/admin/negocios/:id', soloAdmin, h(async (req, res) => {
     ? await q('UPDATE negocios SET nombre=$1, usuario=$2, whatsapp=$3, categoria=$4 WHERE id=$5', [nombre, usuario, whatsapp, categoria, id])
     : await q('UPDATE negocios SET nombre=$1, usuario=$2, whatsapp=$3, categoria=$4, pueblo_id=$6 WHERE id=$5', [nombre, usuario, whatsapp, categoria, id, puebloId]);
   if (!r.rowCount) err('Ese negocio no existe', 404);
+  res.json({ ok: true });
+}));
+app.post('/api/admin/negocios/:id/aprobar', soloAdmin, h(async (req, res) => {
+  const id = entero(req.params.id), puebloId = await puebloValido((req.body || {}).pueblo_id);
+  const r = await q(`UPDATE negocios SET estado='activo', motivo_rechazo=NULL, pueblo_id=COALESCE($2, pueblo_id) WHERE id=$1 RETURNING nombre`, [id, puebloId]);
+  if (!r.rowCount) err('Ese negocio no existe', 404);
+  enviarPush(id, { titulo: '✅ ¡Tu negocio fue aprobado!', cuerpo: r.rows[0].nombre + ' ya puede recibir pedidos en PideDificil.', tag: 'aprobado', url: '/?panel=pedidos' });
+  res.json({ ok: true });
+}));
+app.post('/api/admin/negocios/:id/rechazar', soloAdmin, h(async (req, res) => {
+  const id = entero(req.params.id), motivo = texto((req.body || {}).motivo, 200);
+  const r = await q(`UPDATE negocios SET estado='rechazado', motivo_rechazo=$2 WHERE id=$1`, [id, motivo || null]);
+  if (!r.rowCount) err('Ese negocio no existe', 404);
+  await q('DELETE FROM sesiones WHERE negocio_id=$1', [id]);
   res.json({ ok: true });
 }));
 app.post('/api/admin/negocios/:id/clave', soloAdmin, h(async (req, res) => {
@@ -724,7 +768,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
   const n = nr.rows[0];
   if (!n) err('Tu negocio ya no existe', 401);
   res.json({
-    id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria, enlace: n.enlace,
+    id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria, enlace: n.enlace, estado: n.estado,
     pueblo: n.pueblo_id ? puebloPublico((await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0]) : null,
     horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, por_km: n.por_km, lat: n.lat, lng: n.lng, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: pr.rows.map(productoPublico),
@@ -995,7 +1039,7 @@ app.use(h(async (req, res) => {
   let imagen = base + '/icono-512.png', url = base + '/';
   let slug = ''; try { slug = decodeURIComponent(req.path.slice(1)).toLowerCase(); } catch (e) {}
   if (req.method === 'GET' && slug && /^[a-z0-9-]{3,40}$/.test(slug)) {
-    const r = await q('SELECT n.nombre, n.categoria, n.img_id, n.enlace, COALESCE(p.nombre, $2) AS pueblo FROM negocios n LEFT JOIN pueblos p ON p.id=n.pueblo_id WHERE n.enlace=$1', [slug, 'tu pueblo']);
+    const r = await q('SELECT n.nombre, n.categoria, n.img_id, n.enlace, COALESCE(p.nombre, $2) AS pueblo FROM negocios n LEFT JOIN pueblos p ON p.id=n.pueblo_id WHERE n.enlace=$1 AND n.estado=$3', [slug, 'tu pueblo', 'activo']);
     const n = r.rows[0];
     if (n) {
       titulo = `${n.nombre} · PideDificil`; desc = `Mira el menú de ${n.nombre} (${n.categoria}) y pide a domicilio en ${n.pueblo}.`;

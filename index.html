@@ -251,6 +251,10 @@
   .lista-pueblos button{background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:13px 14px;font-size:15px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-family:inherit}
   .lista-pueblos button.act{border-color:var(--verde);background:#ECFDF5;font-weight:700}
   .lista-pueblos small{color:#6B7280;font-size:12px}
+  .solicitud{border:2px solid #F59E0B;background:#FFFBEB;border-radius:14px;padding:12px;margin:10px 0}
+  .solicitud .dato{font-size:13px;color:#374151;margin:2px 0}
+  .tabs .badge-n.amarillo{background:#F59E0B}
+  .link-registro{display:block;text-align:center;margin:12px 0 0;font-size:14px;color:var(--verde-oscuro);font-weight:700;cursor:pointer;text-decoration:underline;background:none;border:none;width:100%;font-family:inherit}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
@@ -265,7 +269,7 @@
 <button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
 <div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
 <div id="contenedorDetalle"></div>
-<div class="pie"><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideDificil · Domicilios en tu pueblo</div>
+<div class="pie"><a onclick="abrirRegistro()" style="font-size:14px">🏪 ¿Tienes un negocio? Regístralo gratis</a><br><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideDificil · Domicilios en tu pueblo</div>
 
 </div>
 
@@ -287,6 +291,7 @@
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="aviso-flotante" id="avisoFlotante"></div>
 <button id="avisoVersion" onclick="location.reload()" style="display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:95;background:#1D4ED8;color:white;border:none;border-radius:20px;padding:10px 18px;font-size:14px;font-weight:700;box-shadow:0 6px 20px #0005;cursor:pointer;font-family:inherit">✨ Hay una versión nueva · Toca para actualizar</button>
+<div class="overlay" id="ovRegistro"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovRegistro')" aria-label="Cerrar">×</button><div id="registroCuerpo"></div></div></div>
 <div class="overlay" id="ovPueblo"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovPueblo')" aria-label="Cerrar">×</button><div id="puebloCuerpo"></div></div></div>
 <div class="overlay" id="ovCarrito"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovCarrito')" aria-label="Cerrar">×</button>
   <h2>🛒 Tu carrito</h2><div id="negocioCarrito" style="font-size:14px;color:var(--verde-oscuro);font-weight:600;margin:-4px 0 6px"></div>
@@ -323,23 +328,25 @@
 <div id="vistaPanel" class="panel">
   <div class="card-panel" id="loginCard">
     <h2>👤 Entrar a mi negocio</h2>
-    <p style="font-size:13px;color:#777">Usa el usuario y la clave que te dio el administrador.</p>
+    <p style="font-size:13px;color:#777">Usa tu usuario y clave.</p>
     <input id="loginUser" placeholder="Usuario" autocomplete="username" autocapitalize="none">
     <input id="loginPass" type="password" placeholder="Clave" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
     <div id="loginMsg" class="msg"></div>
     <button class="btn-naranja" id="btnLogin" onclick="login()">Entrar</button>
     <button class="btn-gris" onclick="volverCliente()">← Volver a la app de clientes</button>
+    <button class="link-registro" onclick="abrirRegistro()">🏪 ¿Tienes un negocio? Regístralo gratis</button>
   </div>
 
   <div id="panelAdmin" class="hidden">
     <div class="card-panel" style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">🛠️ Panel Admin</h2>
       <button class="pill" onclick="cerrarSesion()">Cerrar sesión</button></div>
     <div class="tabs" role="tablist">
-      <button class="act" id="aTabBtnNegocios" onclick="irTabAdmin('negocios')">🏪 Negocios</button>
+      <button class="act" id="aTabBtnNegocios" onclick="irTabAdmin('negocios')">🏪 Negocios<span id="badgeSolicitudes"></span></button>
       <button id="aTabBtnEstadisticas" onclick="irTabAdmin('estadisticas')">📊 Estadísticas</button>
       <button id="aTabBtnAjustes" onclick="irTabAdmin('ajustes')">⚙️ Ajustes</button>
     </div>
     <div id="aTabNegocios">
+    <div class="card-panel hidden" id="cardSolicitudes"><h2>🆕 Solicitudes de registro</h2><div id="listaSolicitudes"></div></div>
     <div class="card-panel"><h2>+ Crear negocio</h2>
       <label>Nombre del negocio</label><input id="nuevoNombre" placeholder="Ej: Hamburguesas El Flaco">
       <label>Usuario (para entrar)</label><input id="nuevoUser" placeholder="Ej: flaco" autocapitalize="none">
@@ -405,6 +412,7 @@
       <label class="check"><input type="checkbox" id="pantallaOn" onchange="alternarPantalla()"> Mantener la pantalla encendida mientras atiendo</label>
       <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
 
+    <div class="aviso ambar hidden" id="avisoPendiente" style="font-size:14px;margin-bottom:14px">⏳ <b>Tu registro está en revisión.</b> Ya puedes armar tu menú, subir tu QR y guardar la ubicación. Tu negocio aparecerá a los clientes cuando lo aprobemos.</div>
     <button class="aviso-sonido hidden" id="avisoSinPueblo" style="background:#FEE2E2;color:#991B1B" onclick="irTab('negocio')">📍 Tu negocio todavía no aparece a los clientes. Toca aquí y guarda la ubicación del negocio.</button>
     <button class="aviso-sonido hidden" id="avisoPush" style="background:#FEE2E2;color:#991B1B" onclick="revisarPush(false)">🔕 Las notificaciones están apagadas. Toca aquí para activarlas y no perder pedidos.</button>
     <button class="aviso-sonido hidden" id="avisoSonido" onclick="activarAvisos()">🔔 Toca aquí para activar el sonido de pedidos nuevos</button>
@@ -640,6 +648,45 @@ function renderCats() {
   document.getElementById('cats').innerHTML = ['Todo', ...categorias()].map(c =>
     `<button class="${c === categoriaActual ? 'act' : ''}" data-c="${esc(c)}" onclick="filtrarCat(this.dataset.c)">${c === 'Todo' ? '' : icono(c) + ' '}${esc(c)}</button>`).join('');
 }
+// ---------- registro de negocios ----------
+function abrirRegistro() {
+  document.getElementById('registroCuerpo').innerHTML = `<h2>🏪 Registra tu negocio</h2>
+    <p style="font-size:13px;color:#4B5563">Llena tus datos. Revisamos cada registro y, cuando lo aprobemos, tu negocio aparecerá a los clientes de tu pueblo. Mientras tanto ya puedes entrar y armar tu menú.</p>
+    <label>Nombre del negocio</label><input id="rgNombre" maxlength="80" placeholder="Ej: Hamburguesas El Flaco">
+    <label>Categoría</label><select id="rgCat" class="campo"></select>
+    <label>Pueblo donde está el negocio</label><input id="rgPueblo" maxlength="60" placeholder="Ej: El Difícil" value="${puebloActual ? esc(puebloActual.nombre) : ''}">
+    <label>Tu nombre (dueño o encargado)</label><input id="rgDueno" maxlength="80" placeholder="Ej: Carlos Pérez">
+    <label>WhatsApp del negocio</label><input id="rgWhats" inputmode="numeric" maxlength="20" placeholder="Ej: 3001234567">
+    <label>Usuario para entrar (sin espacios)</label><input id="rgUser" maxlength="40" autocapitalize="none" placeholder="Ej: elflaco">
+    <label>Clave (mínimo 6 caracteres)</label><input id="rgPass" type="password" autocomplete="new-password">
+    <label>Repite la clave</label><input id="rgPass2" type="password" autocomplete="new-password">
+    <label>Foto de portada (opcional)</label><input id="rgImg" type="file" accept="image/*">
+    <label class="acepto"><input type="checkbox" id="rgAcepto"> <span>Acepto los <a onclick="mostrarLegal('terminos')">términos y condiciones</a> y la <a onclick="mostrarLegal('privacidad')">política de privacidad</a>.</span></label>
+    <div id="rgMsg" class="msg"></div>
+    <button class="btn-naranja" id="btnRegistro" onclick="enviarRegistro()">Enviar registro</button>`;
+  opcionesCategoria('rgCat', '');
+  abrirOverlay('ovRegistro'); document.getElementById('ovRegistro').scrollTop = 0;
+}
+async function enviarRegistro() {
+  const v = id => document.getElementById(id).value.trim();
+  if (v('rgPass') !== document.getElementById('rgPass2').value.trim()) return mostrar('rgMsg', 'Las dos claves no coinciden');
+  if (!document.getElementById('rgAcepto').checked) return mostrar('rgMsg', 'Debes aceptar los términos y la política de privacidad');
+  const btn = document.getElementById('btnRegistro'); btn.disabled = true; btn.textContent = 'Enviando…'; mostrar('rgMsg', '');
+  try {
+    const f = new FormData();
+    [['nombre', 'rgNombre'], ['categoria', 'rgCat'], ['pueblo', 'rgPueblo'], ['dueno', 'rgDueno'], ['whatsapp', 'rgWhats'], ['usuario', 'rgUser'], ['clave', 'rgPass']].forEach(([k, id]) => f.append(k, v(id)));
+    f.append('acepta_terminos', '1');
+    const arch = document.getElementById('rgImg').files[0]; if (arch) f.append('img', await comprimir(arch, 1000, 0.8), 'portada.jpg');
+    await api('/registro', {method: 'POST', form: f});
+    const usuario = v('rgUser').toLowerCase();
+    document.getElementById('registroCuerpo').innerHTML = `<div class="ubic"><div class="ico">🎉</div><h2>¡Recibimos tu registro!</h2>
+      <p>Vamos a revisarlo y te escribiremos por WhatsApp cuando esté aprobado.</p>
+      <p>Mientras tanto entra con tu usuario <b>${esc(usuario)}</b> y tu clave para <b>armar tu menú, subir tu QR de pago y guardar la ubicación</b> del negocio.</p></div>
+      <button class="btn-naranja" onclick="cerrarOverlay('ovRegistro'); irPanel(); document.getElementById('loginUser').value='${esc(usuario)}'; document.getElementById('loginPass').focus()">Entrar a mi panel</button>
+      <button class="btn-gris" onclick="cerrarOverlay('ovRegistro')">Cerrar</button>`;
+  } catch (e) { mostrar('rgMsg', e.message); btn.disabled = false; btn.textContent = 'Enviar registro'; }
+}
+
 // ---------- pueblos: el cliente solo ve los negocios de su pueblo ----------
 let pueblos = [], puebloActual = null, estadoPueblo = 'buscando';   // buscando | listo | fuera | elegir
 const buscarPueblo = id => pueblos.find(p => p.id === id);
@@ -695,7 +742,7 @@ function pantallaPueblo() {
   if (estadoPueblo === 'buscando') return `<div class="pantalla-pueblo"><div class="ico girando">📍</div><h2>Buscando tu pueblo…</h2><p>Si tu celular te pregunta, toca <b>Permitir</b> para ver los negocios cerca de ti.</p></div>`;
   if (estadoPueblo === 'fuera') return `<div class="pantalla-pueblo"><div class="ico">🗺️</div><h2>PideDificil todavía no llega a tu zona</h2>
     <p>Por ahora funcionamos en ${conPueblos(pueblos).map(p => '<b>' + esc(p.nombre) + '</b>').join(', ').replace(/, ([^,]*)$/, ' y $1') || 'pocos pueblos'}.</p>
-    <p>Muy pronto llegaremos a más lugares. 🛵</p><button class="btn-gris" onclick="detectarPueblo(false)">Volver a revisar mi ubicación</button></div>`;
+    <p>Muy pronto llegaremos a más lugares. 🛵</p><button class="link-registro" style="margin-bottom:12px" onclick="abrirRegistro()">🏪 ¿Tienes un negocio en tu pueblo? Regístralo</button><button class="btn-gris" onclick="detectarPueblo(false)">Volver a revisar mi ubicación</button></div>`;
   return `<div class="pantalla-pueblo"><div class="ico">📍</div><h2>¿En qué pueblo estás?</h2>
     <p>No pudimos ver tu ubicación. Elige tu pueblo para ver sus negocios:</p>${listaPueblosHtml('elegirPueblo')}
     <button class="btn-gris" onclick="detectarPueblo(false)">📍 Intentar con mi ubicación</button></div>`;
@@ -757,6 +804,7 @@ function abrirDesdeEnlace() {
   let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
   if (!ruta) return;
   if (ruta === 'privacidad' || ruta === 'terminos') { legalPorRuta = true; mostrarLegal(ruta); return; }
+  if (ruta === 'registro' || ruta === 'registrate') { history.replaceState(null, '', '/'); abrirRegistro(); return; }
   const n = negocioPorEnlace(ruta);
   // Entró directo por el enlace: "Volver" lo lleva a la lista de negocios, no fuera de la app
   if (n) { history.replaceState({directo: true}, '', '/' + n.enlace); abrirNegocio(n.id, null, true); }
@@ -1459,14 +1507,52 @@ function opcionesPueblo(sel, actual) {
     pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === actual ? 'selected' : ''}>📍 ${esc(p.nombre)}${p.departamento ? ' · ' + esc(p.departamento) : ''}</option>`).join('');
 }
 async function renderAdmin() {
-  const [lista] = await Promise.all([api('/admin/negocios'), cargarCategorias(), api('/pueblos').then(p => pueblosAdmin = p)]);
+  let [lista] = await Promise.all([api('/admin/negocios'), cargarCategorias(), api('/pueblos').then(p => pueblosAdmin = p)]);
   if (!document.getElementById('nuevoPueblo').value) opcionesPueblo('nuevoPueblo', null);
   negociosAdmin = lista;
+  pintarSolicitudes(lista.filter(n => n.estado === 'pendiente'));
+  const rechazados = lista.filter(n => n.estado === 'rechazado');
+  lista = lista.filter(n => n.estado === 'activo');
   if (!document.getElementById('nuevoCat').value) opcionesCategoria('nuevoCat', '');
   document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
     `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">${n.pueblo ? '📍 ' + esc(n.pueblo) : '<b style="color:#991B1B">📍 Sin pueblo (no aparece a los clientes)</b>'} • Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
       <div class="acc-neg"><button class="pill" onclick="editarNegocioAdmin(${n.id})">✏️ Editar</button><button class="pill" onclick="claveNegocioAdmin(${n.id})">🔑 Nueva clave</button>${n.enlace ? `<a class="pill" style="text-decoration:none" href="/${esc(n.enlace)}" target="_blank">👁️ Ver</a>` : ''}<button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')
     : '<p style="color:#888">Todavía no has creado negocios.</p>';
+  if (rechazados.length) document.getElementById('listaAdmin').innerHTML += `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:#6B7280">Registros rechazados (${rechazados.length})</summary>
+    ${rechazados.map(n => `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b> <span style="font-size:12px;color:#777">· ${esc(n.pueblo_solicitado || '')} · ${esc(n.dueno || '')}${n.motivo_rechazo ? ' · Motivo: ' + esc(n.motivo_rechazo) : ''}</span>
+      <div class="acc-neg"><button class="pill ok" onclick="aprobarNegocio(${n.id})">✓ Aprobar de todos modos</button><button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')}</details>`;
+}
+function pintarSolicitudes(pend) {
+  document.getElementById('cardSolicitudes').classList.toggle('hidden', !pend.length);
+  document.getElementById('badgeSolicitudes').innerHTML = pend.length ? `<span class="badge-n amarillo">${pend.length}</span>` : '';
+  const pueblosPorNombre = nombre => pueblosAdmin.find(p => sinTildes(p.nombre) === sinTildes(nombre || ''));
+  document.getElementById('listaSolicitudes').innerHTML = pend.map(n => {
+    const sugerido = n.pueblo_id || (pueblosPorNombre(n.pueblo_solicitado) || {}).id || null;
+    const msj = encodeURIComponent(`Hola ${n.dueno || ''}, te escribimos de PideDificil por el registro de ${n.nombre}.`);
+    return `<div class="solicitud"><b style="font-size:16px">${esc(n.nombre)}</b> <span style="font-size:12px;color:#92400E">· ${n.registrado_at ? esc(fechaCorta(n.registrado_at)) : ''}</span>
+      <div class="dato">${icono(n.categoria)} ${esc(n.categoria)} · 📍 ${esc(n.pueblo_solicitado || 'sin pueblo')}</div>
+      <div class="dato">👤 ${esc(n.dueno || '')} · 📱 ${esc(n.whatsapp)} · Usuario: <b>${esc(n.usuario)}</b></div>
+      <div class="dato">${n.productos} productos · ${n.tiene_qr ? 'QR subido' : 'sin QR'} · ${n.tiene_ubicacion ? 'ubicación guardada' : 'sin ubicación'}</div>
+      <label style="font-size:12px;margin-top:6px">Pueblo al aprobar</label>
+      <select id="apPueblo${n.id}" class="campo">${'<option value="">Se asigna con la ubicación del negocio</option>' + pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === sugerido ? 'selected' : ''}>📍 ${esc(p.nombre)}</option>`).join('')}</select>
+      <div class="acc-neg"><button class="add" onclick="aprobarNegocio(${n.id})">✓ Aprobar</button><button class="btn-rojo" onclick="rechazarNegocio(${n.id})">✕ Rechazar</button>
+        <a class="pill" style="text-decoration:none" href="https://wa.me/${esc(n.whatsapp)}?text=${msj}" target="_blank" rel="noopener">💬 WhatsApp</a></div></div>`;
+  }).join('');
+}
+async function aprobarNegocio(id) {
+  const n = negociosAdmin.find(x => x.id === id), sel = document.getElementById('apPueblo' + id);
+  if (!confirm(`¿Aprobar ${n ? n.nombre : 'este negocio'}? Aparecerá a los clientes de su pueblo.`)) return;
+  try {
+    await api('/admin/negocios/' + id + '/aprobar', {method: 'POST', body: {pueblo_id: sel ? sel.value : ''}});
+    await renderAdmin();
+    mostrar('adminMsg', `${n ? n.nombre : 'El negocio'} quedó aprobado. Avísale por WhatsApp que ya puede recibir pedidos.`, 'ok');
+  } catch (e) { alert(e.message); }
+}
+async function rechazarNegocio(id) {
+  const m = prompt('¿Por qué rechazas este registro? El negocio verá este motivo al intentar entrar.\nEj: No pudimos verificar el negocio');
+  if (m === null) return;
+  try { await api('/admin/negocios/' + id + '/rechazar', {method: 'POST', body: {motivo: m.trim()}}); await renderAdmin(); }
+  catch (e) { alert(e.message); }
 }
 function editarNegocioAdmin(id) {
   const n = negociosAdmin.find(x => x.id === id); if (!n) return;
@@ -1686,7 +1772,8 @@ async function renderNegocioPanel(cargarForm) {
     document.getElementById('miNombre').value = n.nombre; document.getElementById('miWhats').value = n.whatsapp;
     opcionesCategoria('miCategoria', n.categoria);
   }
-  const el = document.getElementById('estadoNegocio'); el.className = 'estado ' + (e.abierto ? 'on' : 'off'); el.innerHTML = `<span class="dot"></span>${esc('Los clientes ven: ' + e.texto)}`;
+  const el = document.getElementById('estadoNegocio'); el.className = 'estado ' + (e.abierto ? 'on' : 'off'); el.innerHTML = n.estado === 'pendiente' ? '<span class="dot" style="background:#F59E0B"></span>En revisión: los clientes todavía no ven tu negocio' : `<span class="dot"></span>${esc('Los clientes ven: ' + e.texto)}`;
+  if (n.estado === 'pendiente') el.className = 'estado';
   document.getElementById('pausado').checked = h.pausado;
   document.getElementById('puntoNegocio').innerHTML = n.qr ? '' : '<span class="punto" title="Falta subir tu QR"></span>';
   document.getElementById('qrActual').innerHTML = n.qr ? `<img class="qr-mini" src="${esc(n.qr)}?t=${Date.now()}" alt="Tu QR de pago">` : '<div class="aviso ambar">Todavía no has subido tu QR. Sin él tus clientes solo pueden pagar en efectivo.</div>';
@@ -1701,6 +1788,7 @@ async function renderNegocioPanel(cargarForm) {
   document.getElementById('ubicNegocio').innerHTML = (n.pueblo ? `Pueblo: <b>📍 ${esc(n.pueblo.nombre)}</b>${n.pueblo.departamento ? ', ' + esc(n.pueblo.departamento) : ''}<br>` : '<b style="color:#991B1B">⚠️ Sin pueblo: tu negocio no aparece a los clientes.</b><br>')
     + (n.lat != null ? `✅ Ubicación guardada · <a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">ver en el mapa</a>` : '<span style="color:#B45309">Ubicación sin guardar.</span>');
   document.getElementById('avisoSinPueblo').classList.toggle('hidden', !!n.pueblo);
+  document.getElementById('avisoPendiente').classList.toggle('hidden', n.estado !== 'pendiente');
   ejemploDomicilio();
   renderProductos(n); renderPedidos(n.pedidos, true);
 }
@@ -1751,7 +1839,8 @@ async function guardarUbicacionNegocio() {
       r = await api('/mi-negocio/ubicacion', {method: 'PUT', body: {...body, pueblo_nombre: nombre.trim()}});
     }
     await renderNegocioPanel(false);
-    mostrar('ubicMsg', r.pueblo ? `Ubicación guardada. Tu negocio aparece a los clientes de ${r.pueblo.nombre}.` : 'Ubicación guardada', 'ok');
+    const pend = datosNegocio && datosNegocio.estado === 'pendiente';
+    mostrar('ubicMsg', !r.pueblo ? 'Ubicación guardada' : pend ? `Ubicación guardada (${r.pueblo.nombre}). Cuando aprobemos tu registro, aparecerás a los clientes de ese pueblo.` : `Ubicación guardada. Tu negocio aparece a los clientes de ${r.pueblo.nombre}.`, 'ok');
   } catch (e) {
     mostrar('ubicMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
   }
