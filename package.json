@@ -1,7 +1,7 @@
 {
   "name": "pidedificil",
   "version": "1.0.0",
-  "description": "PideDificil - domicilios en El Difícil, Magdalena",
+  "description": "PideYa - domicilios en tu pueblo",
   "main": "server.js",
   "private": true,
   "scripts": {

@@ -1,4 +1,4 @@
-// PideDificil - servidor (Express + Postgres)
+// PideYa - servidor (Express + Postgres)
 // Las fotos se guardan dentro de la base de datos, porque el disco de Render (plan gratis) se borra en cada despliegue.
 const express = require('express');
 const multer = require('multer');
@@ -139,7 +139,7 @@ async function puebloCercano(lat, lng, holguraKm = 0) {
 }
 async function nominatim(ruta) {
   const r = await fetch((process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org/') + ruta, {
-    headers: { 'User-Agent': 'PideDificil/1.0 (+https://pidedificil.online)', 'Accept-Language': 'es' }, signal: AbortSignal.timeout(7000) });
+    headers: { 'User-Agent': 'PideYa/1.0 (+https://pidedificil.online)', 'Accept-Language': 'es' }, signal: AbortSignal.timeout(7000) });
   if (!r.ok) throw new Error('nominatim ' + r.status);
   return r.json();
 }
@@ -199,7 +199,7 @@ async function categoriaValida(valor) {
 
 // ---------- enlace directo de cada negocio (pidedificil.online/nombre-del-negocio) ----------
 const RESERVADOS = new Set(['registro', 'registrate', 'api', 'img', 'sw.js', 'manifest.json', 'icono-192.png', 'icono-512.png', 'admin', 'panel', 'pedido', 'pedidos',
-  'negocio', 'negocios', 'login', 'salud', 'ayuda', 'terminos', 'privacidad', 'buscar', 'carrito', 'pidedificil']);
+  'negocio', 'negocios', 'login', 'salud', 'ayuda', 'terminos', 'privacidad', 'buscar', 'carrito', 'pidedificil', 'pideya']);
 const aEnlace = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
 const enlaceValido = e => /^[a-z0-9]+(-[a-z0-9]+)*$/.test(e) && e.length >= 3 && e.length <= 40 && !RESERVADOS.has(e);
@@ -595,7 +595,7 @@ app.post('/api/admin/negocios/:id/aprobar', soloAdmin, h(async (req, res) => {
   const id = entero(req.params.id), puebloId = await puebloValido((req.body || {}).pueblo_id);
   const r = await q(`UPDATE negocios SET estado='activo', motivo_rechazo=NULL, pueblo_id=COALESCE($2, pueblo_id) WHERE id=$1 RETURNING nombre`, [id, puebloId]);
   if (!r.rowCount) err('Ese negocio no existe', 404);
-  enviarPush(id, { titulo: '✅ ¡Tu negocio fue aprobado!', cuerpo: r.rows[0].nombre + ' ya puede recibir pedidos en PideDificil.', tag: 'aprobado', url: '/?panel=pedidos' });
+  enviarPush(id, { titulo: '✅ ¡Tu negocio fue aprobado!', cuerpo: r.rows[0].nombre + ' ya puede recibir pedidos en PideYa.', tag: 'aprobado', url: '/?panel=pedidos' });
   res.json({ ok: true });
 }));
 app.post('/api/admin/negocios/:id/rechazar', soloAdmin, h(async (req, res) => {
@@ -854,7 +854,7 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
     confirmado: o.metodo_pago === 'efectivo' ? ['✅ Pedido aceptado', `${o.negocio} aceptó tu pedido y lo está preparando.`]
                                              : ['✅ Pago confirmado', `${o.negocio} recibió tu pago y está preparando tu pedido.`],
     en_camino: ['🛵 Tu pedido va en camino', eta ? `Llega en unos ${eta} minutos. ${o.metodo_pago === 'efectivo' ? 'Ten listo el efectivo.' : ''}`.trim() : 'Ya salió de ' + o.negocio + '.'],
-    entregado: ['📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideDificil.'],
+    entregado: ['📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideYa.'],
     rechazado: [o.metodo_pago === 'efectivo' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
   };
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
@@ -917,7 +917,7 @@ app.delete('/api/mi-negocio/push', soloNegocio, h(async (req, res) => {
 app.post('/api/mi-negocio/push/prueba', soloNegocio, h(async (req, res) => {
   const r = await q('SELECT count(*)::int AS n FROM push_subs WHERE negocio_id=$1', [req.negocioId]);
   if (!r.rows[0].n) err('Este negocio no tiene celulares con notificaciones activadas');
-  await enviarPush(req.negocioId, { titulo: '🔔 Prueba de PideDificil', cuerpo: 'Así te llegarán los pedidos nuevos, aunque tengas la pantalla bloqueada.', tag: 'prueba', url: '/?panel=pedidos' });
+  await enviarPush(req.negocioId, { titulo: '🔔 Prueba de PideYa', cuerpo: 'Así te llegarán los pedidos nuevos, aunque tengas la pantalla bloqueada.', tag: 'prueba', url: '/?panel=pedidos' });
   res.json({ ok: true, dispositivos: r.rows[0].n });
 }));
 
@@ -1035,24 +1035,24 @@ app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').type('app
 const escHtml = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 app.use(h(async (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
-  let titulo = 'PideDificil · Domicilios en tu pueblo', desc = 'Pide comida y más a domicilio en tu pueblo. Paga en efectivo o por transferencia.';
+  let titulo = 'PideYa · Domicilios en tu pueblo', desc = 'Pide comida y más a domicilio en tu pueblo. Paga en efectivo o por transferencia.';
   let imagen = base + '/icono-512.png', url = base + '/';
   let slug = ''; try { slug = decodeURIComponent(req.path.slice(1)).toLowerCase(); } catch (e) {}
   if (req.method === 'GET' && slug && /^[a-z0-9-]{3,40}$/.test(slug)) {
     const r = await q('SELECT n.nombre, n.categoria, n.img_id, n.enlace, COALESCE(p.nombre, $2) AS pueblo FROM negocios n LEFT JOIN pueblos p ON p.id=n.pueblo_id WHERE n.enlace=$1 AND n.estado=$3', [slug, 'tu pueblo', 'activo']);
     const n = r.rows[0];
     if (n) {
-      titulo = `${n.nombre} · PideDificil`; desc = `Mira el menú de ${n.nombre} (${n.categoria}) y pide a domicilio en ${n.pueblo}.`;
+      titulo = `${n.nombre} · PideYa`; desc = `Mira el menú de ${n.nombre} (${n.categoria}) y pide a domicilio en ${n.pueblo}.`;
       if (n.img_id) imagen = base + '/img/' + n.img_id; url = base + '/' + n.enlace;
     }
   }
   const meta = `<title>${escHtml(titulo)}</title>
 <meta name="description" content="${escHtml(desc)}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="PideDificil">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PideYa">
 <meta property="og:title" content="${escHtml(titulo)}"><meta property="og:description" content="${escHtml(desc)}">
 <meta property="og:image" content="${escHtml(imagen)}"><meta property="og:url" content="${escHtml(url)}">
 <meta name="twitter:card" content="summary_large_image">`;
-  res.set('Cache-Control', 'no-cache').type('html').send(PAGINA.replace('<title>PideDificil - El Difícil</title>', meta));
+  res.set('Cache-Control', 'no-cache').type('html').send(PAGINA.replace('<title>PideYa · Domicilios en tu pueblo</title>', meta));
 }));
 app.use((e, req, res, next) => {
   if (e instanceof ErrorApp) return res.status(e.status).json({ error: e.message });
@@ -1062,5 +1062,5 @@ app.use((e, req, res, next) => {
 });
 
 iniciarDB()
-  .then(() => app.listen(PORT, () => console.log('PideDificil escuchando en el puerto ' + PORT + (ADMIN_PASS ? '' : ' (OJO: falta ADMIN_PASS)'))))
+  .then(() => app.listen(PORT, () => console.log('PideYa escuchando en el puerto ' + PORT + (ADMIN_PASS ? '' : ' (OJO: falta ADMIN_PASS)'))))
   .catch(e => { console.error('No se pudo iniciar la base de datos:', e); process.exit(1); });

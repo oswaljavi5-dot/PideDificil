@@ -1,4 +1,4 @@
-# PideDificil 🍔
+# PideYa 🍔
 
 App de domicilios para El Difícil, Magdalena. Los clientes piden y eligen cómo pagar: **efectivo** al recibir (pueden indicar con cuánto pagan para el vuelto) o **transferencia** con el QR del negocio (Nequi, Bancolombia, Bre-B…), subiendo la captura del comprobante. El panel del negocio avisa cada pedido nuevo con sonido, vibración y notificación.
 

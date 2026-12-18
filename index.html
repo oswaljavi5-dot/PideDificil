@@ -3,12 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PideDificil - El Difícil</title>
+<title>PideYa · Domicilios en tu pueblo</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#111827">
 <link rel="apple-touch-icon" href="/icono-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="PideDificil">
+<meta name="apple-mobile-web-app-title" content="PideYa">
 <style>
   *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Arial,sans-serif}
   body{background:#82A890;padding-bottom:30px}
@@ -261,7 +261,7 @@
 <body>
 <div id="vistaCliente">
 <header>
-  <div class="top"><div><h1>🍔 Pide<span>Dificil</span></h1><p><button class="btn-pueblo hidden" id="btnPueblo" onclick="abrirSelectorPueblo()">📍 <span id="nombrePueblo"></span> ▾</button><span id="sinPueblo">Domicilio rápido</span></p></div>
+  <div class="top"><div><h1>🍔 Pide<span>Ya</span></h1><p><button class="btn-pueblo hidden" id="btnPueblo" onclick="abrirSelectorPueblo()">📍 <span id="nombrePueblo"></span> ▾</button><span id="sinPueblo">Domicilio rápido</span></p></div>
   <div class="botones"><button class="btn-carrito" id="btnCarrito" onclick="abrirCarrito()">🛒 Carrito<span class="cuenta" id="cuentaCarrito">0</span></button><button class="btn-admin" onclick="abrirSeguimiento()">📦 Mi pedido</button><button class="btn-admin" onclick="irPanel()">👤 Soy Negocio / Admin</button></div></div>
 </header>
 <div class="buscador">🔍 <input id="buscador" type="text" placeholder="Busca un plato o un negocio: salchipapa, pizza…" oninput="filtrar()" enterkeyhint="search"><button class="limpiar" id="btnLimpiar" onclick="limpiarBusqueda()" aria-label="Borrar búsqueda">✕</button></div>
@@ -269,7 +269,7 @@
 <button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
 <div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
 <div id="contenedorDetalle"></div>
-<div class="pie"><a onclick="abrirRegistro()" style="font-size:14px">🏪 ¿Tienes un negocio? Regístralo gratis</a><br><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideDificil · Domicilios en tu pueblo</div>
+<div class="pie"><a onclick="abrirRegistro()" style="font-size:14px">🏪 ¿Tienes un negocio? Regístralo gratis</a><br><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideYa · Domicilios en tu pueblo</div>
 
 </div>
 
@@ -549,7 +549,7 @@ const ORDEN_CHIPS = [{d:1,t:'L'},{d:2,t:'M'},{d:3,t:'X'},{d:4,t:'J'},{d:5,t:'V'}
 const ICONOS = {'Comidas rápidas':'🌮',Panadería:'🥖',Droguería:'💊',Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
 const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const icono = c => ICONOS[c] || (Object.entries(ICONOS).find(([k]) => sinTildes(c).includes(sinTildes(k))) || [])[1] || '🍽️';
-const TITULO_BASE = 'PideDificil';
+const TITULO_BASE = 'PideYa';
 const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/Bogota', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
 let token = localStorage.getItem('pide_token') || null;
@@ -740,7 +740,7 @@ function abrirSelectorPueblo() {
 }
 function pantallaPueblo() {
   if (estadoPueblo === 'buscando') return `<div class="pantalla-pueblo"><div class="ico girando">📍</div><h2>Buscando tu pueblo…</h2><p>Si tu celular te pregunta, toca <b>Permitir</b> para ver los negocios cerca de ti.</p></div>`;
-  if (estadoPueblo === 'fuera') return `<div class="pantalla-pueblo"><div class="ico">🗺️</div><h2>PideDificil todavía no llega a tu zona</h2>
+  if (estadoPueblo === 'fuera') return `<div class="pantalla-pueblo"><div class="ico">🗺️</div><h2>PideYa todavía no llega a tu zona</h2>
     <p>Por ahora funcionamos en ${conPueblos(pueblos).map(p => '<b>' + esc(p.nombre) + '</b>').join(', ').replace(/, ([^,]*)$/, ' y $1') || 'pocos pueblos'}.</p>
     <p>Muy pronto llegaremos a más lugares. 🛵</p><button class="link-registro" style="margin-bottom:12px" onclick="abrirRegistro()">🏪 ¿Tienes un negocio en tu pueblo? Regístralo</button><button class="btn-gris" onclick="detectarPueblo(false)">Volver a revisar mi ubicación</button></div>`;
   return `<div class="pantalla-pueblo"><div class="ico">📍</div><h2>¿En qué pueblo estás?</h2>
@@ -762,12 +762,12 @@ async function cargarNegocios() {
 let datosLegales = null, legalPorRuta = false;
 async function mostrarLegal(cual) {
   if (!datosLegales) { try { datosLegales = await api('/legal'); } catch (e) { datosLegales = {}; } }
-  const d = datosLegales, resp = d.resp_nombre ? esc(d.resp_nombre) + (d.resp_documento ? ' (' + esc(d.resp_documento) + ')' : '') : 'el administrador de PideDificil';
+  const d = datosLegales, resp = d.resp_nombre ? esc(d.resp_nombre) + (d.resp_documento ? ' (' + esc(d.resp_documento) + ')' : '') : 'el administrador de PideYa';
   const contacto = [d.resp_correo ? `correo <b>${esc(d.resp_correo)}</b>` : '', d.resp_whatsapp ? `WhatsApp <b>${esc(d.resp_whatsapp)}</b>` : ''].filter(Boolean).join(' o ') || 'los medios de contacto publicados en la página';
   const html = cual === 'terminos' ? `<h2>Términos y condiciones</h2><p class="fecha">Última actualización: 17 de diciembre de 2026</p>
-    <h3>1. Qué es PideDificil</h3><p>PideDificil es una plataforma web que conecta a clientes de los pueblos donde funciona con negocios locales para hacer pedidos a domicilio. La plataforma la administra ${resp}.</p>
-    <h3>2. Quién vende y entrega</h3><p>Cada negocio es responsable de sus productos, precios, calidad, preparación, tiempos y entrega del domicilio. PideDificil no prepara ni transporta los pedidos.</p>
-    <h3>3. Pagos</h3><ul><li><b>Efectivo:</b> pagas directamente a quien te entrega el pedido.</li><li><b>Transferencia:</b> pagas directamente a la cuenta del negocio con su código QR y subes la captura del comprobante. El negocio verifica que el dinero llegó antes de preparar el pedido.</li><li>PideDificil no recibe ni guarda tu dinero ni tus datos bancarios.</li></ul>
+    <h3>1. Qué es PideYa</h3><p>PideYa es una plataforma web que conecta a clientes de los pueblos donde funciona con negocios locales para hacer pedidos a domicilio. La plataforma la administra ${resp}.</p>
+    <h3>2. Quién vende y entrega</h3><p>Cada negocio es responsable de sus productos, precios, calidad, preparación, tiempos y entrega del domicilio. PideYa no prepara ni transporta los pedidos.</p>
+    <h3>3. Pagos</h3><ul><li><b>Efectivo:</b> pagas directamente a quien te entrega el pedido.</li><li><b>Transferencia:</b> pagas directamente a la cuenta del negocio con su código QR y subes la captura del comprobante. El negocio verifica que el dinero llegó antes de preparar el pedido.</li><li>PideYa no recibe ni guarda tu dinero ni tus datos bancarios.</li></ul>
     <h3>4. Zona de cobertura</h3><p>Cada negocio solo recibe pedidos dentro de su pueblo. Para confirmarlo, la página pide tu ubicación al momento de hacer el pedido.</p>
     <h3>5. Valor del domicilio</h3><p>Cada negocio fija su domicilio, que puede ser un valor fijo o según la distancia. Siempre lo verás sumado al total antes de confirmar.</p>
     <h3>6. Rechazos y cambios</h3><p>El negocio puede rechazar un pedido (por ejemplo, si un producto se agotó o no puede verificar el pago) y te mostrará el motivo. Para reclamos, cambios o devoluciones de dinero comunícate directamente con el negocio por WhatsApp. Si no obtienes respuesta, escríbenos por ${contacto}.</p>
@@ -825,7 +825,7 @@ async function copiarTexto(t) {
 }
 async function compartirNegocio(id) {
   const n = buscarNegocio(id); if (!n) return;
-  const url = enlaceDe(n), texto = `Mira el menú de ${n.nombre} y pide a domicilio en PideDificil 🛵`;
+  const url = enlaceDe(n), texto = `Mira el menú de ${n.nombre} y pide a domicilio en PideYa 🛵`;
   if (navigator.share) { try { await navigator.share({title: n.nombre, text: texto, url}); return; } catch (e) { if (e.name === 'AbortError') return; } }
   avisoCorto(await copiarTexto(url) ? '🔗 Enlace copiado' : url);
 }
@@ -896,7 +896,7 @@ function abrirNegocio(id, productoId, desdeHistorial) {
   negocioActual = buscarNegocio(id);
   if (!negocioActual) return;
   if (!desdeHistorial && negocioActual.enlace && location.pathname !== '/' + negocioActual.enlace) history.pushState({n: negocioActual.id}, '', '/' + negocioActual.enlace);
-  document.title = negocioActual.nombre + ' · PideDificil';
+  document.title = negocioActual.nombre + ' · PideYa';
   const n = negocioActual, e = estado(n);
   document.getElementById('listaNegocios').style.display = 'none';
   document.getElementById('btnVolver').style.display = 'block';
@@ -1016,7 +1016,7 @@ function leerUbicacion() {
 async function verificarUbicacion() {
   ubicacion = null;
   const nc = buscarNegocio(negocioCarritoId), zona = (nc && buscarPueblo(nc.pueblo_id)) || puebloActual || {nombre: 'el pueblo del negocio'};
-  if (!navigator.geolocation) { pantallaUbicacion('📍', 'No podemos ver tu ubicación', '<p>Tu navegador no permite compartir la ubicación. Abre PideDificil en Chrome o Safari para hacer tu pedido.</p>', false); return false; }
+  if (!navigator.geolocation) { pantallaUbicacion('📍', 'No podemos ver tu ubicación', '<p>Tu navegador no permite compartir la ubicación. Abre PideYa en Chrome o Safari para hacer tu pedido.</p>', false); return false; }
   pantallaUbicacion('<span class="girando">📍</span>', 'Verificando tu ubicación…', `<p>Solo recibimos pedidos dentro de ${esc(zona.nombre)}. Si tu celular te pregunta, toca <b>Permitir</b>.</p>`, false);
   let pos;
   try { pos = await leerUbicacion(); }
@@ -1240,7 +1240,7 @@ const codigosConAviso = () => { try { return JSON.parse(localStorage.getItem('pi
 function pintarAvisosCliente(codigo) {
   const el = document.getElementById('avisosCliente'); if (!el) return;
   if (!pushSoportado()) {
-    el.innerHTML = esIOS && !esApp() ? '<div class="aviso ambar" style="font-size:12px">Deja esta pantalla abierta: aquí verás cuando tu pedido cambie. (En iPhone los avisos solo llegan si agregas PideDificil a la pantalla de inicio.)</div>' : '';
+    el.innerHTML = esIOS && !esApp() ? '<div class="aviso ambar" style="font-size:12px">Deja esta pantalla abierta: aquí verás cuando tu pedido cambie. (En iPhone los avisos solo llegan si agregas PideYa a la pantalla de inicio.)</div>' : '';
     return;
   }
   if (Notification.permission === 'granted' && codigosConAviso().includes(codigo)) {
@@ -1346,7 +1346,7 @@ function pintarEstadoPush(estado) {
     ok: '✅ <b>Activadas en este celular.</b> Te llegarán los pedidos aunque tengas la pantalla bloqueada.',
     pedir: '⚠️ <b>Todavía no están activadas</b> en este celular.',
     bloqueado: '🚫 <b>Están bloqueadas</b> en este navegador. Toca "Activar" para ver cómo desbloquearlas.',
-    ios: '📱 En iPhone primero debes <b>agregar PideDificil a la pantalla de inicio</b>. Toca "Activar" para ver cómo.',
+    ios: '📱 En iPhone primero debes <b>agregar PideYa a la pantalla de inicio</b>. Toca "Activar" para ver cómo.',
     nosoporta: '😕 Este navegador no permite notificaciones. Usa Chrome en Android.',
     error: '⚠️ No se pudieron activar. Revisa tu conexión y vuelve a intentar.'
   }[estado];
@@ -1368,7 +1368,7 @@ function ventanaPush(tipo) {
     <button class="btn-gris" onclick="cerrarOverlay('ovPush')">Ahora no</button>`;
   else if (tipo === 'ios') c.innerHTML = `<div class="ubic"><div class="ico">📱</div><h2>Un paso más en iPhone</h2>
       <p>Para recibir pedidos con el celular bloqueado, el iPhone exige instalar la app:</p>
-      <p style="text-align:left">1. En Safari toca <b>Compartir</b> (el cuadro con la flecha ↑).<br>2. Elige <b>Agregar a inicio</b>.<br>3. Abre <b>PideDificil</b> desde el ícono nuevo y entra a tu panel.<br>4. Toca <b>Permitir</b> cuando te pregunte.</p></div>
+      <p style="text-align:left">1. En Safari toca <b>Compartir</b> (el cuadro con la flecha ↑).<br>2. Elige <b>Agregar a inicio</b>.<br>3. Abre <b>PideYa</b> desde el ícono nuevo y entra a tu panel.<br>4. Toca <b>Permitir</b> cuando te pregunte.</p></div>
     <button class="btn-gris" onclick="cerrarOverlay('ovPush')">Entendido</button>`;
   abrirOverlay('ovPush');
 }
@@ -1528,7 +1528,7 @@ function pintarSolicitudes(pend) {
   const pueblosPorNombre = nombre => pueblosAdmin.find(p => sinTildes(p.nombre) === sinTildes(nombre || ''));
   document.getElementById('listaSolicitudes').innerHTML = pend.map(n => {
     const sugerido = n.pueblo_id || (pueblosPorNombre(n.pueblo_solicitado) || {}).id || null;
-    const msj = encodeURIComponent(`Hola ${n.dueno || ''}, te escribimos de PideDificil por el registro de ${n.nombre}.`);
+    const msj = encodeURIComponent(`Hola ${n.dueno || ''}, te escribimos de PideYa por el registro de ${n.nombre}.`);
     return `<div class="solicitud"><b style="font-size:16px">${esc(n.nombre)}</b> <span style="font-size:12px;color:#92400E">· ${n.registrado_at ? esc(fechaCorta(n.registrado_at)) : ''}</span>
       <div class="dato">${icono(n.categoria)} ${esc(n.categoria)} · 📍 ${esc(n.pueblo_solicitado || 'sin pueblo')}</div>
       <div class="dato">👤 ${esc(n.dueno || '')} · 📱 ${esc(n.whatsapp)} · Usuario: <b>${esc(n.usuario)}</b></div>
@@ -1954,7 +1954,7 @@ function datosComanda(o) {
   const pago = o.metodo_pago === 'efectivo'
     ? 'EFECTIVO' + (o.paga_con ? ` · paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}` : '')
     : 'TRANSFERENCIA · ' + (o.estado === 'por_verificar' ? 'POR VERIFICAR' : o.estado === 'rechazado' ? 'RECHAZADO' : 'PAGO CONFIRMADO');
-  return {productos, pago, negocio: datosNegocio ? datosNegocio.nombre : 'PideDificil', llega: horaLlegada(o)};
+  return {productos, pago, negocio: datosNegocio ? datosNegocio.nombre : 'PideYa', llega: horaLlegada(o)};
 }
 function htmlComanda(o, modo, papel) {
   const d = datosComanda(o);
@@ -1977,7 +1977,7 @@ function htmlComanda(o, modo, papel) {
     <div class="fila-t"><span>Domicilio${o.distancia_km != null ? ' (' + String(o.distancia_km).replace('.', ',') + ' km)' : ''}</span><span>${money(o.domicilio)}</span></div>
     <div class="fila-t m"><span>TOTAL</span><span>${money(o.total)}</span></div>
     <div class="lin"></div><div><b>Pago:</b> ${esc(d.pago)}</div>${d.llega ? `<div><b>Llega:</b> ~${esc(d.llega)}</div>` : ''}
-    <div class="lin"></div><div class="c">¡Gracias por pedir en PideDificil!</div></div>`;
+    <div class="lin"></div><div class="c">¡Gracias por pedir en PideYa!</div></div>`;
 }
 function textoComanda(o, modo) {
   const d = datosComanda(o), L = [];
@@ -2032,7 +2032,7 @@ function renderPedidos(pedidos, primera) {
   const llegaron = vistosPorVerificar ? pend.filter(p => !vistosPorVerificar.has(p.id)) : [];
   vistosPorVerificar = new Set([...(vistosPorVerificar || []), ...ids]);
   if (llegaron.length) avisarPedidoNuevo(llegaron);
-  document.title = pend.length ? `(${pend.length}) Pedidos nuevos · PideDificil` : TITULO_BASE;
+  document.title = pend.length ? `(${pend.length}) Pedidos nuevos · PideYa` : TITULO_BASE;
   document.getElementById('badgePedidos').innerHTML = pend.length ? `<span class="badge-n">${pend.length}</span>` : '';
   document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando tu respuesta.</b> En los de transferencia revisa tu app del banco y compara el valor.</div>` : '';
   const orden = [...pedidos].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || b.id - a.id);

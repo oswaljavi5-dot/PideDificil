@@ -1,4 +1,4 @@
-// PideDificil - service worker: recibe las notificaciones push de pedidos nuevos
+// PideYa - service worker: recibe las notificaciones push de pedidos nuevos
 // (también con la pantalla bloqueada) y abre el panel al tocarlas.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
@@ -11,7 +11,7 @@ self.addEventListener('push', e => {
     // Avisa a los paneles abiertos para que actualicen la lista de pedidos de una vez
     lista.forEach(c => c.postMessage({ tipo: 'push', datos: d }));
     await self.registration.showNotification(d.titulo || '🛵 ¡Pedido nuevo!', {
-      body: d.cuerpo || 'Tienes un pedido nuevo en PideDificil',
+      body: d.cuerpo || 'Tienes un pedido nuevo en PideYa',
       tag: d.tag || 'pedido', renotify: true, requireInteraction: true,
       vibrate: [300, 150, 300, 150, 600],
       icon: '/icono-192.png', badge: '/icono-192.png',
