@@ -223,6 +223,36 @@
   .ticket .item-c{font-size:1.3em;font-weight:800;margin:4px 0}
   .ticket .nota{border:2px solid #000;padding:4px;margin:6px 0;font-weight:800}
   #zonaImpresion{display:none}
+
+  /* ---------- panel del negocio en computador ---------- */
+  .etapa-ped{font-size:14px;color:#374151;margin:14px 0 2px;display:flex;align-items:center;gap:8px}
+  .etapa-ped span{background:#E5E7EB;color:#374151;border-radius:10px;padding:1px 8px;font-size:12px}
+  #listaPedidos > .etapa-ped:first-child{margin-top:4px}
+  @media(min-width:1000px){
+    .panel:has(#panelNegocio:not(.hidden)){max-width:1320px;padding:22px 28px}
+    #cabNegocio{display:flex;align-items:center;gap:24px;padding:18px 22px}
+    #cabNegocio .cab-info{flex:1;min-width:0}
+    #cabNegocio .cab-info h2{font-size:24px;margin-bottom:4px}
+    #cabNegocio .cab-acc{display:flex;align-items:center;gap:18px;flex-wrap:wrap;justify-content:flex-end}
+    #cabNegocio .cab-acc .check{margin:0;font-size:13px}
+    #cabNegocio .cab-acc .btn-gris{width:auto;margin:0;padding:10px 18px}
+    #panelNegocio > .aviso, #panelNegocio > .aviso-sonido{margin-bottom:12px}
+    #cuerpoNegocio{display:grid;grid-template-columns:210px minmax(0,1fr);gap:22px;align-items:start}
+    #cuerpoNegocio .tabs{flex-direction:column;position:sticky;top:16px;padding:8px;margin:0}
+    #cuerpoNegocio .tabs button{flex:none;justify-content:flex-start;text-align:left;padding:13px 14px;font-size:14px;display:flex;align-items:center;gap:6px}
+    #cuerpoNegocio .tabs button .badge-n{margin-left:auto}
+    #listaPedidos{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px;align-items:start}
+    #listaPedidos .etapa-ped,#listaPedidos > p{grid-column:1/-1;margin:10px 0 0}
+    #listaPedidos .pedido{margin:0;background:white}
+    #cardPedidos{padding:20px 22px}
+    #tabProductos:not(.hidden){display:grid;grid-template-columns:390px minmax(0,1fr);gap:18px;align-items:start}
+    #tabProductos #formProducto{position:sticky;top:16px;margin:0}
+    #tabProductos > .card-panel{margin:0}
+    #tabNegocio:not(.hidden){column-count:2;column-gap:18px}
+    #tabNegocio .card-panel{break-inside:avoid;display:inline-block;width:100%;margin:0 0 18px}
+    #tabContabilidad .card-panel{padding:22px 26px}
+  }
+  @media(min-width:1500px){ #tabNegocio:not(.hidden){column-count:3} }
   @media print {
     body > *:not(#zonaImpresion){display:none!important}
     body{background:white!important;padding:0!important}
@@ -405,17 +435,18 @@
   </div>
 
   <div id="panelNegocio" class="hidden">
-    <div class="card-panel"><h2 id="tituloNegocio">Mi Negocio</h2>
+    <div class="card-panel" id="cabNegocio"><div class="cab-info"><h2 id="tituloNegocio">Mi Negocio</h2>
       <p id="infoNegocio" style="font-size:13px;color:#666"></p>
-      <div id="estadoNegocio" class="estado" style="margin-top:8px"></div>
-      <label class="check"><input type="checkbox" id="pausado" onchange="guardarPausa()"> Pausar pedidos por hoy (mostrar como cerrado)</label>
+      <div id="estadoNegocio" class="estado" style="margin-top:8px"></div></div>
+      <div class="cab-acc"><label class="check"><input type="checkbox" id="pausado" onchange="guardarPausa()"> Pausar pedidos por hoy (mostrar como cerrado)</label>
       <label class="check"><input type="checkbox" id="pantallaOn" onchange="alternarPantalla()"> Mantener la pantalla encendida mientras atiendo</label>
-      <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
+      <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div></div>
 
     <div class="aviso ambar hidden" id="avisoPendiente" style="font-size:14px;margin-bottom:14px">⏳ <b>Tu registro está en revisión.</b> Ya puedes armar tu menú, subir tu QR y guardar la ubicación. Tu negocio aparecerá a los clientes cuando lo aprobemos.</div>
     <button class="aviso-sonido hidden" id="avisoSinPueblo" style="background:#FEE2E2;color:#991B1B" onclick="irTab('negocio')">📍 Tu negocio todavía no aparece a los clientes. Toca aquí y guarda la ubicación del negocio.</button>
     <button class="aviso-sonido hidden" id="avisoPush" style="background:#FEE2E2;color:#991B1B" onclick="revisarPush(false)">🔕 Las notificaciones están apagadas. Toca aquí para activarlas y no perder pedidos.</button>
     <button class="aviso-sonido hidden" id="avisoSonido" onclick="activarAvisos()">🔔 Toca aquí para activar el sonido de pedidos nuevos</button>
+    <div id="cuerpoNegocio">
     <div class="tabs" id="tabsNegocio" role="tablist">
       <button class="act" id="tabBtnPedidos" role="tab" onclick="irTab('pedidos')">🧾 Pedidos<span id="badgePedidos"></span></button>
       <button id="tabBtnProductos" role="tab" onclick="irTab('productos')">📋 Productos</button>
@@ -536,6 +567,7 @@
       <button class="btn-gris hidden" id="btnCancelarEdicion" onclick="limpiarFormProducto()">Cancelar edición</button></div>
 
     <div class="card-panel"><h2>📋 Mis productos</h2><div id="listaProductosNegocio"></div></div>
+    </div>
     </div>
   </div>
 </div>
@@ -2083,10 +2115,16 @@ function renderPedidos(pedidos, primera) {
   document.getElementById('badgePedidos').innerHTML = pend.length ? `<span class="badge-n">${pend.length}</span>` : '';
   document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando tu respuesta.</b> En los de transferencia revisa tu app del banco y compara el valor.</div>` : '';
   const orden = [...pedidos].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || b.id - a.id);
+  const ETAPAS = [['🔔 Por atender', ['pendiente', 'por_verificar']], ['🔥 En preparación y en camino', ['confirmado', 'en_camino']], ['✅ Terminados', ['entregado', 'rechazado']]];
+  const etapaDe = e => ETAPAS.findIndex(x => x[1].includes(e));
+  let etapaActual = -1;
   document.getElementById('listaPedidos').innerHTML = orden.length ? orden.map(o => {
+    const et = etapaDe(o.estado), cuantos = orden.filter(x => etapaDe(x.estado) === et).length;
+    const cab = et !== etapaActual ? `<h3 class="etapa-ped">${ETAPAS[et] ? ETAPAS[et][0] : ''} <span>${cuantos}</span></h3>` : '';
+    etapaActual = et;
     const info = infoPedido(o), efectivo = o.metodo_pago === 'efectivo';
     const tel = String(o.cliente_tel || '').replace(/\D/g, '');
-    return `<div class="pedido ${esNuevo(o) ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
+    return cab + `<div class="pedido ${esNuevo(o) ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">${fechaCorta(o.creado)}</div>
       <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
       <div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>
