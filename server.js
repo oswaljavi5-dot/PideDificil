@@ -12,7 +12,7 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_USER = (process.env.ADMIN_USER || 'admin').toLowerCase();
 const ADMIN_PASS = process.env.ADMIN_PASS || '';
 const DIAS_SESION = 30;
-// Zona donde se aceptan pedidos (centro de El Difícil). Se puede cambiar con variables en Render sin tocar el código.
+// Primer pueblo (El Difícil). Solo se usa para crear el pueblo inicial; después los pueblos viven en la base de datos.
 const ZONA = {
   nombre: process.env.ZONA_NOMBRE || 'El Difícil',
   lat: parseFloat(process.env.ZONA_LAT) || 9.8483,
@@ -88,6 +88,17 @@ async function iniciarDB() {
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS terminos_at TIMESTAMPTZ;
            CREATE TABLE IF NOT EXISTS categorias (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0);`);
   await q(`CREATE TABLE IF NOT EXISTS categorias_producto (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0)`);
+  await q(`CREATE TABLE IF NOT EXISTS pueblos (
+             id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, departamento TEXT NOT NULL DEFAULT '',
+             lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, radio_km REAL NOT NULL DEFAULT 5,
+             creado TIMESTAMPTZ NOT NULL DEFAULT now());
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS pueblo_id INT REFERENCES pueblos(id) ON DELETE SET NULL;`);
+  const hayPueblos = await q('SELECT count(*)::int AS n FROM pueblos');
+  if (!hayPueblos.rows[0].n) {
+    const r = await q('INSERT INTO pueblos (nombre, departamento, lat, lng, radio_km) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+      [ZONA.nombre, process.env.ZONA_DEPARTAMENTO || 'Magdalena', ZONA.lat, ZONA.lng, ZONA.radioKm]);
+    await q('UPDATE negocios SET pueblo_id=$1 WHERE pueblo_id IS NULL', [r.rows[0].id]);   // los negocios que ya existían son de El Difícil
+  }
   const hayCatsProd = await q('SELECT count(*)::int AS n FROM categorias_producto');
   if (!hayCatsProd.rows[0].n) {
     const usadas = await q(`SELECT DISTINCT seccion FROM productos WHERE seccion <> ''`);
@@ -107,6 +118,59 @@ async function iniciarDB() {
   await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
+
+// ---------- pueblos ----------
+// Un pueblo se crea solo cuando un negocio guarda su ubicación y no cae dentro de ningún pueblo existente.
+// El nombre se busca en OpenStreetMap (Nominatim); si no responde, se le pide al negocio que lo escriba.
+const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+async function puebloCercano(lat, lng, holguraKm = 0) {
+  const r = await q('SELECT * FROM pueblos');
+  let mejor = null, mejorD = Infinity;
+  for (const p of r.rows) {
+    const d = distanciaKm(lat, lng, p.lat, p.lng);
+    if (d <= p.radio_km + holguraKm && d < mejorD) { mejor = p; mejorD = d; }
+  }
+  return mejor;
+}
+async function nominatim(ruta) {
+  const r = await fetch((process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org/') + ruta, {
+    headers: { 'User-Agent': 'PideDificil/1.0 (+https://pidedificil.online)', 'Accept-Language': 'es' }, signal: AbortSignal.timeout(7000) });
+  if (!r.ok) throw new Error('nominatim ' + r.status);
+  return r.json();
+}
+async function nombreDelLugar(lat, lng) {
+  try {
+    const j = await nominatim(`reverse?format=jsonv2&zoom=12&addressdetails=1&lat=${lat}&lon=${lng}`);
+    const a = j.address || {};
+    const nombre = a.city || a.town || a.village || a.municipality || a.hamlet || a.suburb || a.county;
+    return nombre ? { nombre: texto(nombre, 60), departamento: texto(a.state || '', 60) } : null;
+  } catch (e) { console.error('No se pudo buscar el nombre del pueblo:', e.message); return null; }
+}
+async function centroDelPueblo(nombre, departamento, lat, lng) {
+  try {
+    const j = await nominatim(`search?format=jsonv2&limit=1&countrycodes=co&q=${encodeURIComponent([nombre, departamento].filter(Boolean).join(', '))}`);
+    if (j[0]) {
+      const c = { lat: parseFloat(j[0].lat), lng: parseFloat(j[0].lon) };
+      if (distanciaKm(c.lat, c.lng, lat, lng) <= 15) return c;   // si el centro encontrado queda lejos, se usa la ubicación del negocio
+    }
+  } catch (e) {}
+  return { lat, lng };
+}
+// Devuelve el pueblo (existente o nuevo) para una ubicación; null si hace falta que el negocio escriba el nombre
+async function puebloParaUbicacion(lat, lng, nombreManual) {
+  const cerca = await puebloCercano(lat, lng);
+  if (cerca) return cerca;
+  const info = nombreManual ? { nombre: texto(nombreManual, 60), departamento: '' } : await nombreDelLugar(lat, lng);
+  if (!info || info.nombre.length < 3) return null;
+  const todos = await q('SELECT * FROM pueblos');
+  const igual = todos.rows.find(x => sinTildes(x.nombre) === sinTildes(info.nombre) && distanciaKm(lat, lng, x.lat, x.lng) <= 30);
+  if (igual) return igual;
+  const c = await centroDelPueblo(info.nombre, info.departamento, lat, lng);
+  const r = await q('INSERT INTO pueblos (nombre, departamento, lat, lng, radio_km) VALUES ($1,$2,$3,$4,5) RETURNING *', [info.nombre, info.departamento, c.lat, c.lng]);
+  console.log('Pueblo nuevo creado:', info.nombre, info.departamento);
+  return r.rows[0];
+}
+const puebloPublico = p => p && { id: p.id, nombre: p.nombre, departamento: p.departamento, lat: p.lat, lng: p.lng, radio_km: p.radio_km };
 
 // ---------- categorías ----------
 const CATEGORIAS_INICIALES = ['Hamburguesas', 'Perros', 'Salchipapas', 'Pizzas', 'Comidas rápidas', 'Pollo asado', 'Asados', 'Almuerzos',
@@ -289,7 +353,10 @@ async function limpiarDatosViejos() {
 setTimeout(limpiarDatosViejos, 60e3).unref(); setInterval(limpiarDatosViejos, 24 * 3600e3).unref();
 setInterval(() => { const t = Date.now(); for (const [k, v] of intentos) if (!v.some(x => t - x < 3600e3)) intentos.delete(k); }, 600e3).unref();
 
-app.get('/api/zona', (req, res) => res.json(ZONA));
+app.get('/api/pueblos', h(async (req, res) => {
+  const r = await q(`SELECT p.*, (SELECT count(*)::int FROM negocios n WHERE n.pueblo_id=p.id) AS negocios FROM pueblos p ORDER BY p.nombre`);
+  res.json(r.rows.map(p => ({ ...puebloPublico(p), negocios: p.negocios })));
+}));
 app.get('/api/salud', h(async (req, res) => { await q('SELECT 1'); res.json({ ok: true }); }));
 
 // ---------- público ----------
@@ -297,11 +364,11 @@ const productoPublico = p => ({ id: p.id, nombre: p.nombre, precio: p.precio, de
 
 app.get('/api/negocios', h(async (req, res) => {
   const [ns, ps] = await Promise.all([
-    q('SELECT * FROM negocios ORDER BY nombre'),
+    q('SELECT * FROM negocios WHERE pueblo_id IS NOT NULL ORDER BY nombre'),
     q('SELECT * FROM productos ORDER BY seccion, id')
   ]);
   res.json(ns.rows.map(n => ({
-    id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio,
+    id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio, pueblo_id: n.pueblo_id,
     por_km: n.lat != null ? n.por_km : 0, lat: n.lat, lng: n.lng, enlace: n.enlace,
     horario: n.horario, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: ps.rows.filter(p => p.negocio_id === n.id).map(productoPublico)
@@ -343,8 +410,6 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (dir.length < 5) err('Escribe tu dirección o barrio');
   const lat = parseFloat(req.body.lat), lng = parseFloat(req.body.lng), precision = parseFloat(req.body.precision) || 0;
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos tu ubicación para recibir el pedido. Activa la ubicación y vuelve a intentar.');
-  const dist = distanciaKm(lat, lng, ZONA.lat, ZONA.lng);
-  if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > ZONA.radioKm) err('No puedes hacer pedidos desde tu ubicación. PideDificil solo recibe pedidos dentro de ' + ZONA.nombre + '.', 403);
   if (req.body.acepta_terminos !== '1') err('Para pedir debes aceptar la política de privacidad y los términos');
   const metodo = req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';
   if (metodo === 'transferencia' && !req.file) err('Sube la captura de pantalla de tu pago');
@@ -355,6 +420,10 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   const nr = await q('SELECT * FROM negocios WHERE id=$1', [negocioId]);
   const n = nr.rows[0];
   if (!n) err('Ese negocio ya no está disponible', 404);
+  const pueblo = n.pueblo_id && (await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0];
+  if (!pueblo) err('Este negocio todavía no está disponible para pedidos');
+  const dist = distanciaKm(lat, lng, pueblo.lat, pueblo.lng);
+  if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > pueblo.radio_km) err('No puedes hacer pedidos desde tu ubicación. ' + n.nombre + ' solo recibe pedidos dentro de ' + pueblo.nombre + '.', 403);
   if (metodo === 'transferencia' && !n.qr_id) err('Este negocio solo recibe pago en efectivo por ahora');
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
@@ -439,6 +508,7 @@ app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async 
 // ---------- admin ----------
 app.get('/api/admin/negocios', soloAdmin, h(async (req, res) => {
   const r = await q(`SELECT n.id, n.nombre, n.usuario, n.categoria, n.whatsapp, n.enlace, (n.qr_id IS NOT NULL) AS tiene_qr,
+      n.pueblo_id, (SELECT nombre FROM pueblos WHERE id=n.pueblo_id) AS pueblo, (n.lat IS NOT NULL) AS tiene_ubicacion,
       (SELECT count(*)::int FROM productos p WHERE p.negocio_id=n.id) AS productos,
       (SELECT count(*)::int FROM pedidos o WHERE o.negocio_id=n.id) AS pedidos
     FROM negocios n ORDER BY n.nombre`);
@@ -456,12 +526,20 @@ app.post('/api/admin/negocios', soloAdmin, conArchivo('img'), h(async (req, res)
   const categoria = await categoriaValida(req.body.categoria);
   const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1', [usuario]);
   if (ex.rows.length) err('Ya existe un negocio con ese usuario');
+  const puebloId = await puebloValido(req.body.pueblo_id);
   const imgId = await guardarImagen(req.file);
-  const r = await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre)]);
+  const r = await q(`INSERT INTO negocios (nombre, usuario, clave_hash, whatsapp, categoria, img_id, enlace, pueblo_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+    [nombre, usuario, hashClave(clave), whatsapp, categoria, imgId, await enlaceLibre(nombre), puebloId]);
   res.json({ id: r.rows[0].id });
 }));
 
+// Pueblo elegido por el admin: vacío = se asigna cuando el negocio guarde su ubicación
+async function puebloValido(v) {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const r = await q('SELECT id FROM pueblos WHERE id=$1', [entero(v)]);
+  if (!r.rows[0]) err('Ese pueblo no existe');
+  return r.rows[0].id;
+}
 function datosNegocioValidos(b) {
   const nombre = texto(b.nombre, 80), whatsapp = normalizarWhats(b.whatsapp);
   if (nombre.length < 2) err('Escribe el nombre del negocio');
@@ -476,7 +554,10 @@ app.put('/api/admin/negocios/:id', soloAdmin, h(async (req, res) => {
   if (usuario === ADMIN_USER) err('Ese usuario está reservado');
   const ex = await q('SELECT 1 FROM negocios WHERE usuario=$1 AND id<>$2', [usuario, id]);
   if (ex.rows.length) err('Ya existe otro negocio con ese usuario');
-  const r = await q('UPDATE negocios SET nombre=$1, usuario=$2, whatsapp=$3, categoria=$4 WHERE id=$5', [nombre, usuario, whatsapp, categoria, id]);
+  const puebloId = b.pueblo_id === undefined ? undefined : await puebloValido(b.pueblo_id);
+  const r = puebloId === undefined
+    ? await q('UPDATE negocios SET nombre=$1, usuario=$2, whatsapp=$3, categoria=$4 WHERE id=$5', [nombre, usuario, whatsapp, categoria, id])
+    : await q('UPDATE negocios SET nombre=$1, usuario=$2, whatsapp=$3, categoria=$4, pueblo_id=$6 WHERE id=$5', [nombre, usuario, whatsapp, categoria, id, puebloId]);
   if (!r.rowCount) err('Ese negocio no existe', 404);
   res.json({ ok: true });
 }));
@@ -556,12 +637,28 @@ app.delete('/api/admin/categorias-producto/:id', soloAdmin, h(async (req, res) =
   await q('DELETE FROM categorias_producto WHERE id=$1', [entero(req.params.id)]);
   res.json({ ok: true });
 }));
+// Pueblos: el admin los puede renombrar, ajustar el radio o borrar (si no tienen negocios)
+app.put('/api/admin/pueblos/:id', soloAdmin, h(async (req, res) => {
+  const b = req.body || {}, nombre = texto(b.nombre, 60), dep = texto(b.departamento, 60), radio = parseFloat(b.radio_km);
+  if (nombre.length < 3) err('Escribe el nombre del pueblo');
+  if (!(radio >= 1 && radio <= 40)) err('El radio debe estar entre 1 y 40 km');
+  const r = await q('UPDATE pueblos SET nombre=$1, departamento=$2, radio_km=$3 WHERE id=$4', [nombre, dep, radio, entero(req.params.id)]);
+  if (!r.rowCount) err('Ese pueblo no existe', 404);
+  res.json({ ok: true });
+}));
+app.delete('/api/admin/pueblos/:id', soloAdmin, h(async (req, res) => {
+  const uso = await q('SELECT count(*)::int AS n FROM negocios WHERE pueblo_id=$1', [entero(req.params.id)]);
+  if (uso.rows[0].n) err(`No se puede borrar: tiene ${uso.rows[0].n} negocio(s).`);
+  await q('DELETE FROM pueblos WHERE id=$1', [entero(req.params.id)]);
+  res.json({ ok: true });
+}));
 // Estadísticas generales. Un cliente es un número de celular (últimos 10 dígitos).
 app.get('/api/admin/estadisticas', soloAdmin, h(async (req, res) => {
   const { desde, hasta } = rangoFechas(req);
   const TEL = `right(regexp_replace(p.cliente_tel, '\\D', '', 'g'), 10)`;
-  const W = `${FECHA_P} BETWEEN $1 AND $2`, args = [desde, hasta];
-  const PRIMERO = `(SELECT ${TEL} AS tel, min(${FECHA_P}) AS primero FROM pedidos p GROUP BY 1)`;
+  const pid = entero(req.query.pueblo), FP = pid > 0 ? ` AND p.negocio_id IN (SELECT id FROM negocios WHERE pueblo_id=${pid})` : '';
+  const W = `${FECHA_P} BETWEEN $1 AND $2${FP}`, args = [desde, hasta];
+  const PRIMERO = `(SELECT ${TEL} AS tel, min(${FECHA_P}) AS primero FROM pedidos p WHERE true${FP} GROUP BY 1)`;
   const [r, nuevos, negs, dias] = await Promise.all([
     q(`SELECT count(*)::int AS recibidos, count(*) FILTER (WHERE ${INGRESO})::int AS pedidos,
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS ventas,
@@ -579,7 +676,7 @@ app.get('/api/admin/estadisticas', soloAdmin, h(async (req, res) => {
         COALESCE(SUM(p.total) FILTER (WHERE ${W} AND ${INGRESO}),0)::int AS ventas,
         COALESCE(SUM(p.total) FILTER (WHERE ${W} AND ${INGRESO} AND p.metodo_pago='efectivo'),0)::int AS efectivo,
         COALESCE(SUM(p.total) FILTER (WHERE ${W} AND ${INGRESO} AND p.metodo_pago='transferencia'),0)::int AS transferencia
-      FROM negocios n LEFT JOIN pedidos p ON p.negocio_id=n.id GROUP BY n.id ORDER BY ventas DESC, recibidos DESC, n.nombre`, args),
+      FROM negocios n LEFT JOIN pedidos p ON p.negocio_id=n.id ${pid > 0 ? 'WHERE n.pueblo_id=' + pid : ''} GROUP BY n.id ORDER BY ventas DESC, recibidos DESC, n.nombre`, args),
     q(`SELECT to_char(${FECHA_P}, 'YYYY-MM-DD') AS fecha, count(*)::int AS recibidos,
         count(*) FILTER (WHERE ${INGRESO})::int AS pedidos, COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS ventas,
         count(DISTINCT ${TEL}) FILTER (WHERE (${TEL}, ${FECHA_P}) IN (SELECT tel, primero FROM ${PRIMERO} y))::int AS nuevos
@@ -628,6 +725,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
   if (!n) err('Tu negocio ya no existe', 401);
   res.json({
     id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria, enlace: n.enlace,
+    pueblo: n.pueblo_id ? puebloPublico((await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0]) : null,
     horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, por_km: n.por_km, lat: n.lat, lng: n.lng, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
@@ -668,7 +766,6 @@ app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
     else {
       const la = parseFloat(b.lat), lo = parseFloat(b.lng);
       if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) err('Ubicación no válida');
-      if (distanciaKm(la, lo, ZONA.lat, ZONA.lng) > ZONA.radioKm + 2) err('Esa ubicación está fuera de ' + ZONA.nombre + '. Guárdala estando en el negocio.');
       lat = la; lng = lo;
     }
   }
@@ -719,6 +816,17 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
 }));
 
+// El negocio guarda su ubicación: así queda en su pueblo (y aparece a los clientes de ese pueblo)
+app.put('/api/mi-negocio/ubicacion', soloNegocio, h(async (req, res) => {
+  limitar('ubic:' + req.negocioId, 20, 60 * 60e3);
+  const b = req.body || {}, lat = parseFloat(b.lat), lng = parseFloat(b.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Ubicación no válida');
+  if (lat < -5 || lat > 14 || lng < -82 || lng > -66) err('Esa ubicación no está en Colombia. Guárdala estando en el negocio.');
+  const pueblo = await puebloParaUbicacion(lat, lng, b.pueblo_nombre);
+  if (!pueblo) return res.json({ ok: false, necesita_nombre: true });
+  await q('UPDATE negocios SET lat=$1, lng=$2, pueblo_id=$3 WHERE id=$4', [lat, lng, pueblo.id, req.negocioId]);
+  res.json({ ok: true, pueblo: puebloPublico(pueblo) });
+}));
 app.put('/api/mi-negocio/datos', soloNegocio, h(async (req, res) => {
   const b = req.body || {}, { nombre, whatsapp } = datosNegocioValidos(b), categoria = await categoriaValida(b.categoria);
   await q('UPDATE negocios SET nombre=$1, whatsapp=$2, categoria=$3 WHERE id=$4', [nombre, whatsapp, categoria, req.negocioId]);
@@ -883,14 +991,14 @@ app.get('/sw.js', (req, res) => { res.set('Cache-Control', 'no-cache').type('app
 const escHtml = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 app.use(h(async (req, res) => {
   const base = `${req.protocol}://${req.get('host')}`;
-  let titulo = 'PideDificil · Domicilios en ' + ZONA.nombre, desc = 'Pide comida y más a domicilio en ' + ZONA.nombre + '. Paga en efectivo o por transferencia.';
+  let titulo = 'PideDificil · Domicilios en tu pueblo', desc = 'Pide comida y más a domicilio en tu pueblo. Paga en efectivo o por transferencia.';
   let imagen = base + '/icono-512.png', url = base + '/';
   let slug = ''; try { slug = decodeURIComponent(req.path.slice(1)).toLowerCase(); } catch (e) {}
   if (req.method === 'GET' && slug && /^[a-z0-9-]{3,40}$/.test(slug)) {
-    const r = await q('SELECT nombre, categoria, img_id, enlace FROM negocios WHERE enlace=$1', [slug]);
+    const r = await q('SELECT n.nombre, n.categoria, n.img_id, n.enlace, COALESCE(p.nombre, $2) AS pueblo FROM negocios n LEFT JOIN pueblos p ON p.id=n.pueblo_id WHERE n.enlace=$1', [slug, 'tu pueblo']);
     const n = r.rows[0];
     if (n) {
-      titulo = `${n.nombre} · PideDificil`; desc = `Mira el menú de ${n.nombre} (${n.categoria}) y pide a domicilio en ${ZONA.nombre}.`;
+      titulo = `${n.nombre} · PideDificil`; desc = `Mira el menú de ${n.nombre} (${n.categoria}) y pide a domicilio en ${n.pueblo}.`;
       if (n.img_id) imagen = base + '/img/' + n.img_id; url = base + '/' + n.enlace;
     }
   }

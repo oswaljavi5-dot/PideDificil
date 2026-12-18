@@ -243,13 +243,21 @@
     .detalle>img,.detalle>.sinfoto{height:240px}
     .pie{max-width:1100px;margin:0 auto}
   }
+  .btn-pueblo{background:#ffffff1f;border:1px solid #ffffff33;color:white;font-size:12px;font-weight:600;cursor:pointer;padding:4px 11px;border-radius:14px;font-family:inherit;margin-top:4px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .pantalla-pueblo{grid-column:1/-1;background:white;border-radius:18px;padding:26px 18px;text-align:center;box-shadow:0 3px 12px #0001}
+  .pantalla-pueblo .ico{font-size:52px} .pantalla-pueblo h2{margin:10px 0 6px;font-size:20px}
+  .pantalla-pueblo p{font-size:14px;color:#4B5563;line-height:1.5;margin:6px 0}
+  .lista-pueblos{display:grid;gap:8px;margin:14px 0 4px;text-align:left}
+  .lista-pueblos button{background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:13px 14px;font-size:15px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-family:inherit}
+  .lista-pueblos button.act{border-color:var(--verde);background:#ECFDF5;font-weight:700}
+  .lista-pueblos small{color:#6B7280;font-size:12px}
   .visor{max-width:100%;max-height:80vh;display:block;margin:30px auto 0;border-radius:10px;background:white}
 </style>
 </head>
 <body>
 <div id="vistaCliente">
 <header>
-  <div class="top"><div><h1>🍔 Pide<span>Dificil</span></h1><p>El Difícil, Magdalena • Domicilio rápido</p></div>
+  <div class="top"><div><h1>🍔 Pide<span>Dificil</span></h1><p><button class="btn-pueblo hidden" id="btnPueblo" onclick="abrirSelectorPueblo()">📍 <span id="nombrePueblo"></span> ▾</button><span id="sinPueblo">Domicilio rápido</span></p></div>
   <div class="botones"><button class="btn-carrito" id="btnCarrito" onclick="abrirCarrito()">🛒 Carrito<span class="cuenta" id="cuentaCarrito">0</span></button><button class="btn-admin" onclick="abrirSeguimiento()">📦 Mi pedido</button><button class="btn-admin" onclick="irPanel()">👤 Soy Negocio / Admin</button></div></div>
 </header>
 <div class="buscador">🔍 <input id="buscador" type="text" placeholder="Busca un plato o un negocio: salchipapa, pizza…" oninput="filtrar()" enterkeyhint="search"><button class="limpiar" id="btnLimpiar" onclick="limpiarBusqueda()" aria-label="Borrar búsqueda">✕</button></div>
@@ -257,7 +265,7 @@
 <button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
 <div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
 <div id="contenedorDetalle"></div>
-<div class="pie"><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideDificil · El Difícil, Magdalena</div>
+<div class="pie"><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideDificil · Domicilios en tu pueblo</div>
 
 </div>
 
@@ -279,6 +287,7 @@
 <div class="overlay" id="ovPush"><div class="hoja" style="text-align:center"><button class="cerrar" onclick="cerrarOverlay('ovPush')" aria-label="Cerrar">×</button><div id="pushCuerpo"></div></div></div>
 <div class="aviso-flotante" id="avisoFlotante"></div>
 <button id="avisoVersion" onclick="location.reload()" style="display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:95;background:#1D4ED8;color:white;border:none;border-radius:20px;padding:10px 18px;font-size:14px;font-weight:700;box-shadow:0 6px 20px #0005;cursor:pointer;font-family:inherit">✨ Hay una versión nueva · Toca para actualizar</button>
+<div class="overlay" id="ovPueblo"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovPueblo')" aria-label="Cerrar">×</button><div id="puebloCuerpo"></div></div></div>
 <div class="overlay" id="ovCarrito"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovCarrito')" aria-label="Cerrar">×</button>
   <h2>🛒 Tu carrito</h2><div id="negocioCarrito" style="font-size:14px;color:var(--verde-oscuro);font-weight:600;margin:-4px 0 6px"></div>
   <div id="lista"></div>
@@ -337,6 +346,7 @@
       <label>Clave (mínimo 6 caracteres)</label><input id="nuevoPass" placeholder="Ej: flaco2026">
       <label>WhatsApp</label><input id="nuevoWhats" inputmode="numeric" placeholder="Ej: 3001234567">
       <label>Categoría</label><select id="nuevoCat" class="campo"></select>
+      <label>Pueblo</label><select id="nuevoPueblo" class="campo"></select>
       <label>Foto de portada (opcional)</label>
       <input id="nuevoImg" type="file" accept="image/*" onchange="vistaPrevia(this,'prevNuevo')">
       <div class="foto-prev" id="prevNuevo"><img alt="Vista previa"></div>
@@ -354,6 +364,7 @@
           <button data-p="todo" onclick="elegirPeriodoEst('todo')">Todo</button>
           <button data-p="otro" onclick="elegirPeriodoEst('otro')">Elegir fechas</button>
         </div>
+        <select id="estPueblo" class="campo" onchange="cargarEstadisticas()"><option value="">📍 Todos los pueblos</option></select>
         <div class="fila hidden" id="fechasEst"><div><label>Desde</label><input type="date" id="estDesde" onchange="cargarEstadisticas()"></div><div><label>Hasta</label><input type="date" id="estHasta" onchange="cargarEstadisticas()"></div></div>
         <div id="estCuerpo"><p style="color:#888">Cargando…</p></div>
       </div>
@@ -371,6 +382,9 @@
         <div class="fila" style="margin-top:8px"><div><input id="nuevaCatProd" placeholder="Nueva categoría. Ej: Arepas" maxlength="40"></div>
           <div style="flex:0 0 auto"><button class="btn-naranja" style="margin-top:6px;width:auto;padding:11px 16px" onclick="agregarCatProd()">Agregar</button></div></div>
         <div id="catProdMsg" class="msg"></div></div>
+      <div class="card-panel"><h2>📍 Pueblos</h2>
+        <p style="font-size:13px;color:#666">Se crean solos cuando un negocio de un pueblo nuevo guarda su ubicación. El radio es la zona del pueblo: ahí lo ven los clientes y desde ahí pueden pedir.</p>
+        <div id="listaPueblosAdmin"></div><div id="pueblosMsg" class="msg"></div></div>
       <div class="card-panel"><h2>📄 Responsable de los datos</h2>
         <p style="font-size:13px;color:#666">Estos datos aparecen en la <a href="#" onclick="mostrarLegal('privacidad');return false">Política de privacidad</a>. La ley pide que los clientes sepan quién es el responsable y cómo contactarlo.</p>
         <label>Nombre completo o razón social</label><input id="resp_nombre" maxlength="120" placeholder="Ej: Juan Pérez">
@@ -391,6 +405,7 @@
       <label class="check"><input type="checkbox" id="pantallaOn" onchange="alternarPantalla()"> Mantener la pantalla encendida mientras atiendo</label>
       <button class="btn-gris" onclick="cerrarSesion()">Cerrar sesión</button></div>
 
+    <button class="aviso-sonido hidden" id="avisoSinPueblo" style="background:#FEE2E2;color:#991B1B" onclick="irTab('negocio')">📍 Tu negocio todavía no aparece a los clientes. Toca aquí y guarda la ubicación del negocio.</button>
     <button class="aviso-sonido hidden" id="avisoPush" style="background:#FEE2E2;color:#991B1B" onclick="revisarPush(false)">🔕 Las notificaciones están apagadas. Toca aquí para activarlas y no perder pedidos.</button>
     <button class="aviso-sonido hidden" id="avisoSonido" onclick="activarAvisos()">🔔 Toca aquí para activar el sonido de pedidos nuevos</button>
     <div class="tabs" id="tabsNegocio" role="tablist">
@@ -422,6 +437,11 @@
     </div>
 
     <div id="tabNegocio" class="hidden">
+    <div class="card-panel"><h2>📍 Ubicación del negocio</h2>
+      <p style="font-size:13px;color:#666">Con ella sabemos en qué pueblo estás: solo los clientes de tu pueblo ven tu negocio. Guárdala estando en el local.</p>
+      <div id="ubicNegocio" style="font-size:14px;margin:8px 0"></div>
+      <button type="button" class="btn-naranja" onclick="guardarUbicacionNegocio()">📍 Usar mi ubicación actual</button>
+      <div id="ubicMsg" class="msg"></div></div>
     <div class="card-panel"><h2>🔔 Notificaciones de pedidos</h2>
       <div id="estadoPush" style="font-size:14px;margin:4px 0 8px"></div>
       <button class="btn-naranja" id="btnPushActivar" onclick="revisarPush(false)">🔔 Activar notificaciones en este celular</button>
@@ -480,9 +500,7 @@
       <div id="domDistancia" class="hidden">
         <label>Domicilio base (lo mínimo que cobras)</label><input id="hDomicilio" type="number" inputmode="numeric" placeholder="Ej: 3000" oninput="ejemploDomicilio()">
         <label>Valor por kilómetro</label><input id="hPorKm" type="number" inputmode="numeric" placeholder="Ej: 1000" oninput="ejemploDomicilio()">
-        <label>Ubicación del negocio (desde aquí se mide la distancia)</label>
-        <div id="ubicNegocio" style="font-size:13px;margin:6px 0"></div>
-        <button type="button" class="btn-gris" style="margin-top:0" onclick="guardarUbicacionNegocio()">📍 Usar mi ubicación actual (estando en el negocio)</button>
+        <p style="font-size:12px;color:#6B7280;margin-top:6px">La distancia se mide desde la ubicación del negocio (tarjeta 📍 Ubicación del negocio).</p>
       </div>
       <div id="ejemploDom" class="aviso verde hidden" style="font-size:13px"></div>
       <div id="domMsg" class="msg"></div>
@@ -523,7 +541,7 @@ const ORDEN_CHIPS = [{d:1,t:'L'},{d:2,t:'M'},{d:3,t:'X'},{d:4,t:'J'},{d:5,t:'V'}
 const ICONOS = {'Comidas rápidas':'🌮',Panadería:'🥖',Droguería:'💊',Hamburguesas:'🍔',Salchipapas:'🍟',Pizzas:'🍕',Perros:'🌭',Bebidas:'🥤',Postres:'🍰',Pollo:'🍗','Pollo asado':'🍗',Empanadas:'🥟',Desayunos:'🥐',Mariscos:'🦐',Helados:'🍦',Jugos:'🧃',Almuerzos:'🍛',Asados:'🥩',Tienda:'🛒'};
 const sinTildes = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const icono = c => ICONOS[c] || (Object.entries(ICONOS).find(([k]) => sinTildes(c).includes(sinTildes(k))) || [])[1] || '🍽️';
-const TITULO_BASE = 'PideDificil - El Difícil';
+const TITULO_BASE = 'PideDificil';
 const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/Bogota', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'});
 
 let token = localStorage.getItem('pide_token') || null;
@@ -606,8 +624,9 @@ const buscarNegocio = id => negocios.find(n => String(n.id) === String(id));
 // Categorías: la lista la maneja el admin; en la página solo salen las que tienen negocios
 let listaCategorias = [];
 async function cargarCategorias() { try { listaCategorias = await api('/categorias'); } catch (e) {} return listaCategorias; }
+const negociosDelPueblo = () => puebloActual ? negocios.filter(n => n.pueblo_id === puebloActual.id) : [];
 function categorias() {
-  const usadas = [...new Set(negocios.map(n => n.categoria).filter(Boolean))];
+  const usadas = [...new Set(negociosDelPueblo().map(n => n.categoria).filter(Boolean))];
   const orden = listaCategorias.map(c => c.nombre);
   return usadas.sort((a, b) => ((orden.indexOf(a) + 1) || 999) - ((orden.indexOf(b) + 1) || 999) || a.localeCompare(b));
 }
@@ -621,8 +640,75 @@ function renderCats() {
   document.getElementById('cats').innerHTML = ['Todo', ...categorias()].map(c =>
     `<button class="${c === categoriaActual ? 'act' : ''}" data-c="${esc(c)}" onclick="filtrarCat(this.dataset.c)">${c === 'Todo' ? '' : icono(c) + ' '}${esc(c)}</button>`).join('');
 }
+// ---------- pueblos: el cliente solo ve los negocios de su pueblo ----------
+let pueblos = [], puebloActual = null, estadoPueblo = 'buscando';   // buscando | listo | fuera | elegir
+const buscarPueblo = id => pueblos.find(p => p.id === id);
+function puebloDeUbicacion(lat, lng, precision) {
+  let mejor = null, mejorD = Infinity;
+  pueblos.forEach(p => { const d = distanciaKm(lat, lng, p.lat, p.lng) - Math.min(precision || 0, 1000) / 1000; if (d <= p.radio_km && d < mejorD) { mejor = p; mejorD = d; } });
+  return mejor;
+}
+function fijarPueblo(p, modo) {
+  puebloActual = p; estadoPueblo = 'listo';
+  try { localStorage.setItem('pide_pueblo', JSON.stringify({id: p.id, modo})); } catch (e) {}
+  document.getElementById('nombrePueblo').textContent = p.nombre;
+  document.getElementById('btnPueblo').classList.remove('hidden'); document.getElementById('sinPueblo').textContent = '';
+  categoriaActual = 'Todo';
+  if (!negocioActual) renderNegocios();
+}
+const conPueblos = pueblos => pueblos.filter(p => p.negocios > 0);
+async function detectarPueblo(silencioso) {
+  if (!navigator.geolocation) { if (!silencioso) { estadoPueblo = 'elegir'; renderNegocios(); } return; }
+  if (!silencioso) { estadoPueblo = 'buscando'; renderNegocios(); }
+  try {
+    const pos = await leerUbicacion();
+    const p = puebloDeUbicacion(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+    if (p) { const cambio = puebloActual && puebloActual.id !== p.id; fijarPueblo(p, 'gps'); if (cambio) avisoCorto('📍 Te mostramos negocios de ' + p.nombre); }
+    else if (!silencioso) { estadoPueblo = 'fuera'; puebloActual = null; document.getElementById('btnPueblo').classList.add('hidden'); document.getElementById('sinPueblo').textContent = 'Domicilio rápido'; renderNegocios(); }
+  } catch (e) { if (!silencioso) { estadoPueblo = 'elegir'; renderNegocios(); } }
+}
+async function iniciarPueblo(desdeEnlace) {
+  let guardado = null; try { guardado = JSON.parse(localStorage.getItem('pide_pueblo') || 'null'); } catch (e) {}
+  const p = guardado && buscarPueblo(guardado.id);
+  // Entró por el enlace de un negocio: se respeta su pueblo guardado; si no tiene, se usa el del negocio
+  if (desdeEnlace) { const pn = p || buscarPueblo(desdeEnlace.pueblo_id); if (pn) fijarPueblo(pn, p ? guardado.modo : 'manual'); return; }
+  if (p) {
+    fijarPueblo(p, guardado.modo);
+    // Si ya dio permiso de ubicación antes, se revisa en silencio por si cambió de pueblo
+    if (guardado.modo === 'gps' && navigator.permissions) navigator.permissions.query({name: 'geolocation'}).then(r => { if (r.state === 'granted') detectarPueblo(true); }).catch(() => {});
+    return;
+  }
+  if (pueblos.length === 1 && !navigator.geolocation) return fijarPueblo(pueblos[0], 'manual');
+  detectarPueblo(false);
+}
+function listaPueblosHtml(accion) {
+  return `<div class="lista-pueblos">${conPueblos(pueblos).map(p => `<button class="${puebloActual && puebloActual.id === p.id ? 'act' : ''}" onclick="${accion}(${p.id})"><span>📍 ${esc(p.nombre)}${p.departamento ? `<small> · ${esc(p.departamento)}</small>` : ''}</span><small>${p.negocios} negocio${p.negocios === 1 ? '' : 's'}</small></button>`).join('')}</div>`;
+}
+function elegirPueblo(id) { const p = buscarPueblo(id); if (p) { fijarPueblo(p, 'manual'); cerrarOverlay('ovPueblo'); } }
+function abrirSelectorPueblo() {
+  document.getElementById('puebloCuerpo').innerHTML = `<h2>📍 Tu pueblo</h2><p style="font-size:14px;color:#4B5563">Te mostramos los negocios del pueblo donde estás.</p>
+    <button class="btn-naranja" onclick="cerrarOverlay('ovPueblo'); detectarPueblo(false)">📍 Usar mi ubicación</button>
+    <div style="font-size:13px;color:#6B7280;margin:14px 0 0">O elige tu pueblo:</div>${listaPueblosHtml('elegirPueblo')}`;
+  abrirOverlay('ovPueblo');
+}
+function pantallaPueblo() {
+  if (estadoPueblo === 'buscando') return `<div class="pantalla-pueblo"><div class="ico girando">📍</div><h2>Buscando tu pueblo…</h2><p>Si tu celular te pregunta, toca <b>Permitir</b> para ver los negocios cerca de ti.</p></div>`;
+  if (estadoPueblo === 'fuera') return `<div class="pantalla-pueblo"><div class="ico">🗺️</div><h2>PideDificil todavía no llega a tu zona</h2>
+    <p>Por ahora funcionamos en ${conPueblos(pueblos).map(p => '<b>' + esc(p.nombre) + '</b>').join(', ').replace(/, ([^,]*)$/, ' y $1') || 'pocos pueblos'}.</p>
+    <p>Muy pronto llegaremos a más lugares. 🛵</p><button class="btn-gris" onclick="detectarPueblo(false)">Volver a revisar mi ubicación</button></div>`;
+  return `<div class="pantalla-pueblo"><div class="ico">📍</div><h2>¿En qué pueblo estás?</h2>
+    <p>No pudimos ver tu ubicación. Elige tu pueblo para ver sus negocios:</p>${listaPueblosHtml('elegirPueblo')}
+    <button class="btn-gris" onclick="detectarPueblo(false)">📍 Intentar con mi ubicación</button></div>`;
+}
 async function cargarNegocios() {
-  try { [negocios] = await Promise.all([api('/negocios'), cargarCategorias(), cargarCatProd()]); renderNegocios(); if (!carritoListo) recuperarCarrito(); abrirDesdeEnlace(); }
+  try {
+    [negocios, pueblos] = await Promise.all([api('/negocios'), api('/pueblos'), cargarCategorias(), cargarCatProd()]);
+    if (!carritoListo) recuperarCarrito();
+    const n = rutaNegocio();
+    if (puebloActual) { puebloActual = buscarPueblo(puebloActual.id) || puebloActual; renderNegocios(); }
+    else iniciarPueblo(n);
+    abrirDesdeEnlace();
+  }
   catch (e) { document.getElementById('listaNegocios').innerHTML = '<p class="vacio">No pudimos cargar los negocios. Si pasó un rato sin visitas, el servidor puede estar despertando. <a href="#" onclick="cargarNegocios();return false">Reintentar</a></p>'; }
 }
 // ---------- política de privacidad y términos ----------
@@ -632,10 +718,10 @@ async function mostrarLegal(cual) {
   const d = datosLegales, resp = d.resp_nombre ? esc(d.resp_nombre) + (d.resp_documento ? ' (' + esc(d.resp_documento) + ')' : '') : 'el administrador de PideDificil';
   const contacto = [d.resp_correo ? `correo <b>${esc(d.resp_correo)}</b>` : '', d.resp_whatsapp ? `WhatsApp <b>${esc(d.resp_whatsapp)}</b>` : ''].filter(Boolean).join(' o ') || 'los medios de contacto publicados en la página';
   const html = cual === 'terminos' ? `<h2>Términos y condiciones</h2><p class="fecha">Última actualización: 17 de diciembre de 2026</p>
-    <h3>1. Qué es PideDificil</h3><p>PideDificil es una plataforma web que conecta a clientes de ${esc(zona.nombre)}, Magdalena, con negocios locales para hacer pedidos a domicilio. La plataforma la administra ${resp}.</p>
+    <h3>1. Qué es PideDificil</h3><p>PideDificil es una plataforma web que conecta a clientes de los pueblos donde funciona con negocios locales para hacer pedidos a domicilio. La plataforma la administra ${resp}.</p>
     <h3>2. Quién vende y entrega</h3><p>Cada negocio es responsable de sus productos, precios, calidad, preparación, tiempos y entrega del domicilio. PideDificil no prepara ni transporta los pedidos.</p>
     <h3>3. Pagos</h3><ul><li><b>Efectivo:</b> pagas directamente a quien te entrega el pedido.</li><li><b>Transferencia:</b> pagas directamente a la cuenta del negocio con su código QR y subes la captura del comprobante. El negocio verifica que el dinero llegó antes de preparar el pedido.</li><li>PideDificil no recibe ni guarda tu dinero ni tus datos bancarios.</li></ul>
-    <h3>4. Zona de cobertura</h3><p>Solo se reciben pedidos dentro de ${esc(zona.nombre)}. Para confirmarlo, la página pide tu ubicación al momento de hacer el pedido.</p>
+    <h3>4. Zona de cobertura</h3><p>Cada negocio solo recibe pedidos dentro de su pueblo. Para confirmarlo, la página pide tu ubicación al momento de hacer el pedido.</p>
     <h3>5. Valor del domicilio</h3><p>Cada negocio fija su domicilio, que puede ser un valor fijo o según la distancia. Siempre lo verás sumado al total antes de confirmar.</p>
     <h3>6. Rechazos y cambios</h3><p>El negocio puede rechazar un pedido (por ejemplo, si un producto se agotó o no puede verificar el pago) y te mostrará el motivo. Para reclamos, cambios o devoluciones de dinero comunícate directamente con el negocio por WhatsApp. Si no obtienes respuesta, escríbenos por ${contacto}.</p>
     <h3>7. Uso correcto</h3><p>Te comprometes a dar datos reales, a no hacer pedidos falsos y a no subir comprobantes alterados. Podemos bloquear el uso de la plataforma a quien incumpla.</p>
@@ -644,7 +730,7 @@ async function mostrarLegal(cual) {
     <p>En cumplimiento de la Ley 1581 de 2012 y el Decreto 1377 de 2013 (protección de datos personales en Colombia), te contamos cómo tratamos tus datos.</p>
     <h3>Responsable</h3><p>${resp}${d.resp_direccion ? ', ' + esc(d.resp_direccion) : ''}. Contacto: ${contacto}.</p>
     <h3>Qué datos recogemos</h3><ul><li><b>Al hacer un pedido:</b> nombre, número de celular, dirección o barrio, notas del pedido y los productos que pides.</li>
-      <li><b>Tu ubicación (GPS):</b> solo cuando haces un pedido, para confirmar que estás en ${esc(zona.nombre)}, calcular el domicilio y ayudar a entregarlo.</li>
+      <li><b>Tu ubicación (GPS):</b> solo cuando haces un pedido, para confirmar que estás en el pueblo del negocio, mostrarte los negocios de tu pueblo, calcular el domicilio y ayudar a entregarlo.</li>
       <li><b>Captura del comprobante de pago</b>, si pagas por transferencia.</li>
       <li><b>Notificaciones:</b> si las activas, un identificador técnico de tu navegador para avisarte cómo va tu pedido.</li></ul>
     <h3>Para qué los usamos</h3><p>Únicamente para gestionar y entregar tu pedido, verificar el pago, contactarte por el pedido (llamada o WhatsApp) y llevar las cuentas del negocio. No vendemos ni compartimos tus datos con terceros para publicidad.</p>
@@ -662,6 +748,10 @@ function cerrarLegal() { cerrarOverlay('ovLegal'); if (legalPorRuta) { legalPorR
 const enlaceDe = n => location.origin + '/' + n.enlace;
 const negocioPorEnlace = e => negocios.find(n => n.enlace === e);
 let enlaceRevisado = false;
+function rutaNegocio() {
+  let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
+  return ruta ? negocioPorEnlace(ruta) : null;
+}
 function abrirDesdeEnlace() {
   if (enlaceRevisado) return; enlaceRevisado = true;
   let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
@@ -713,7 +803,7 @@ function resaltar(texto, ps) {
 function buscarProductos(ps) {
   const res = [];
   negocios.forEach(n => {
-    if (categoriaActual !== 'Todo' && n.categoria !== categoriaActual) return;
+    if (n.pueblo_id !== puebloActual.id || (categoriaActual !== 'Todo' && n.categoria !== categoriaActual)) return;
     const abierto = estado(n).abierto;
     n.productos.forEach(p => {
       if (!coincide([p.nombre, p.descripcion, p.seccion, n.nombre, n.categoria].join(' '), ps)) return;
@@ -724,10 +814,15 @@ function buscarProductos(ps) {
   return res.sort((a, b) => (b.abierto - a.abierto) || (a.p.agotado - b.p.agotado) || (b.enNombre - a.enNombre) || a.p.precio - b.p.precio).slice(0, 40);
 }
 function renderNegocios() {
+  if (estadoPueblo !== 'listo' || !puebloActual) {
+    document.getElementById('cats').innerHTML = '';
+    document.getElementById('listaNegocios').innerHTML = pantallaPueblo();
+    return;
+  }
   renderCats();
   const ps = palabras();
   const negocioCoincide = n => !ps.length || coincide(n.nombre + ' ' + n.categoria, ps) || n.productos.some(p => coincide([p.nombre, p.descripcion, p.seccion, n.nombre].join(' '), ps));
-  const lista = negocios
+  const lista = negociosDelPueblo()
     .filter(n => (categoriaActual === 'Todo' || n.categoria === categoriaActual) && negocioCoincide(n))
     .map(n => ({n, e: estado(n)})).sort((a, b) => b.e.abierto - a.e.abierto);
   const prods = ps.length ? buscarProductos(ps) : [];
@@ -740,7 +835,7 @@ function renderNegocios() {
     ${lista.length ? `<div class="res-titulo" style="margin-top:12px">🏪 Negocios (${lista.length})</div>` : ''}</div>`;
   document.getElementById('listaNegocios').innerHTML = bloqueProductos + (lista.length
     ? lista.map(({n, e}) => `<div class="negocio ${e.abierto ? '' : 'cerrado'}" onclick="abrirNegocio('${esc(n.id)}')">${portada(n)}<div class="negocio-body"><h3>${esc(n.nombre)}</h3>${lineaEstado(n)}<p>${textoDomicilio(n)}</p><span class="badge">${esc(n.categoria.toUpperCase())}</span></div></div>`).join('')
-    : (ps.length ? '' : `<p class="vacio">${negocios.length ? 'No hay negocios con ese filtro' : 'Aún no hay negocios registrados. ¿Tienes un negocio? Toca "Soy Negocio / Admin" arriba.'}</p>`));
+    : (ps.length ? '' : `<p class="vacio">${negociosDelPueblo().length ? 'No hay negocios con ese filtro' : 'Aún no hay negocios registrados. ¿Tienes un negocio? Toca "Soy Negocio / Admin" arriba.'}</p>`));
 }
 function agruparSecciones(productos) {
   const orden = [], mapa = {};
@@ -855,8 +950,7 @@ function recuperarCarrito() {
 }
 
 // ---------- ubicación: solo se reciben pedidos dentro de El Difícil ----------
-let zona = {nombre: 'El Difícil', lat: 9.8483, lng: -74.2358, radioKm: 5}, ubicacion = null;
-api('/zona').then(z => zona = z).catch(() => {});
+let ubicacion = null;
 function distanciaKm(lat1, lng1, lat2, lng2) {
   const r = x => x * Math.PI / 180, R = 6371;
   const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
@@ -873,6 +967,7 @@ function leerUbicacion() {
 }
 async function verificarUbicacion() {
   ubicacion = null;
+  const nc = buscarNegocio(negocioCarritoId), zona = (nc && buscarPueblo(nc.pueblo_id)) || puebloActual || {nombre: 'el pueblo del negocio'};
   if (!navigator.geolocation) { pantallaUbicacion('📍', 'No podemos ver tu ubicación', '<p>Tu navegador no permite compartir la ubicación. Abre PideDificil en Chrome o Safari para hacer tu pedido.</p>', false); return false; }
   pantallaUbicacion('<span class="girando">📍</span>', 'Verificando tu ubicación…', `<p>Solo recibimos pedidos dentro de ${esc(zona.nombre)}. Si tu celular te pregunta, toca <b>Permitir</b>.</p>`, false);
   let pos;
@@ -885,10 +980,10 @@ async function verificarUbicacion() {
     return false;
   }
   const {latitude: lat, longitude: lng, accuracy} = pos.coords;
-  const dist = distanciaKm(lat, lng, zona.lat, zona.lng);
-  if (dist - Math.min(accuracy || 0, 1000) / 1000 > zona.radioKm) {
+  const dist = zona.lat != null ? distanciaKm(lat, lng, zona.lat, zona.lng) : 0;
+  if (zona.lat != null && dist - Math.min(accuracy || 0, 1000) / 1000 > zona.radio_km) {
     pantallaUbicacion('🚫', 'No puedes hacer pedidos desde tu ubicación',
-      `<p>PideDificil solo recibe pedidos dentro de <b>${esc(zona.nombre)}</b>, y según tu ubicación estás a unos <b>${Math.round(dist)} km</b> del pueblo.</p><p>Puedes seguir viendo los menús, pero para pedir debes estar en ${esc(zona.nombre)}.</p>`, false);
+      `<p>${esc(nc ? nc.nombre : 'Este negocio')} solo recibe pedidos dentro de <b>${esc(zona.nombre)}</b>, y según tu ubicación estás a unos <b>${Math.round(dist)} km</b> del pueblo.</p><p>Para pedir debes estar en ${esc(zona.nombre)}.</p>`, false);
     return false;
   }
   ubicacion = {lat, lng, precision: Math.round(accuracy || 0)};
@@ -1335,6 +1430,7 @@ async function crearNegocio() {
   const btn = document.getElementById('btnCrear'); btn.disabled = true; mostrar('adminMsg', '');
   try {
     const v = id => document.getElementById(id).value, f = new FormData();
+    f.append('pueblo_id', v('nuevoPueblo'));
     f.append('nombre', v('nuevoNombre')); f.append('usuario', v('nuevoUser')); f.append('clave', v('nuevoPass')); f.append('whatsapp', v('nuevoWhats')); f.append('categoria', v('nuevoCat'));
     const arch = document.getElementById('nuevoImg').files[0]; if (arch) f.append('img', await comprimir(arch, 1000, 0.8), 'portada.jpg');
     await api('/admin/negocios', {method: 'POST', form: f});
@@ -1354,15 +1450,21 @@ function irTabAdmin(cual) {
     document.getElementById('aTabBtn' + T).classList.toggle('act', t === cual);
   });
   if (cual === 'estadisticas') cargarEstadisticas();
-  if (cual === 'ajustes') { pintarCategoriasAdmin(); pintarCatProdAdmin(); cargarLegalAdmin(); }
+  if (cual === 'ajustes') { pintarCategoriasAdmin(); pintarCatProdAdmin(); pintarPueblosAdmin(); cargarLegalAdmin(); }
   window.scrollTo(0, 0);
 }
+let pueblosAdmin = [];
+function opcionesPueblo(sel, actual) {
+  document.getElementById(sel).innerHTML = '<option value="">Se asigna con la ubicación del negocio</option>' +
+    pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === actual ? 'selected' : ''}>📍 ${esc(p.nombre)}${p.departamento ? ' · ' + esc(p.departamento) : ''}</option>`).join('');
+}
 async function renderAdmin() {
-  const [lista] = await Promise.all([api('/admin/negocios'), cargarCategorias()]);
+  const [lista] = await Promise.all([api('/admin/negocios'), cargarCategorias(), api('/pueblos').then(p => pueblosAdmin = p)]);
+  if (!document.getElementById('nuevoPueblo').value) opcionesPueblo('nuevoPueblo', null);
   negociosAdmin = lista;
   if (!document.getElementById('nuevoCat').value) opcionesCategoria('nuevoCat', '');
   document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
-    `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
+    `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">${n.pueblo ? '📍 ' + esc(n.pueblo) : '<b style="color:#991B1B">📍 Sin pueblo (no aparece a los clientes)</b>'} • Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
       <div class="acc-neg"><button class="pill" onclick="editarNegocioAdmin(${n.id})">✏️ Editar</button><button class="pill" onclick="claveNegocioAdmin(${n.id})">🔑 Nueva clave</button>${n.enlace ? `<a class="pill" style="text-decoration:none" href="/${esc(n.enlace)}" target="_blank">👁️ Ver</a>` : ''}<button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')
     : '<p style="color:#888">Todavía no has creado negocios.</p>';
 }
@@ -1373,15 +1475,16 @@ function editarNegocioAdmin(id) {
     <label>Usuario (para entrar)</label><input id="edUsuario" maxlength="40" autocapitalize="none" value="${esc(n.usuario)}">
     <label>WhatsApp</label><input id="edWhats" inputmode="numeric" maxlength="20" value="${esc(n.whatsapp)}">
     <label>Categoría</label><select id="edCat" class="campo"></select>
+    <label>Pueblo</label><select id="edPueblo" class="campo"></select>
     <div id="edMsg" class="msg"></div>
     <button class="btn-naranja" onclick="guardarNegocioAdmin(${id})">Guardar cambios</button>
     <button class="btn-gris" onclick="cerrarOverlay('ovEditar')">Cancelar</button>`;
-  opcionesCategoria('edCat', n.categoria); abrirOverlay('ovEditar');
+  opcionesCategoria('edCat', n.categoria); opcionesPueblo('edPueblo', n.pueblo_id); abrirOverlay('ovEditar');
 }
 async function guardarNegocioAdmin(id) {
   const v = x => document.getElementById(x).value;
   try {
-    await api('/admin/negocios/' + id, {method: 'PUT', body: {nombre: v('edNombre'), usuario: v('edUsuario'), whatsapp: v('edWhats'), categoria: v('edCat')}});
+    await api('/admin/negocios/' + id, {method: 'PUT', body: {nombre: v('edNombre'), usuario: v('edUsuario'), whatsapp: v('edWhats'), categoria: v('edCat'), pueblo_id: v('edPueblo')}});
     cerrarOverlay('ovEditar'); await renderAdmin(); mostrar('adminMsg', 'Negocio actualizado', 'ok');
   } catch (e) { mostrar('edMsg', e.message); }
 }
@@ -1401,6 +1504,32 @@ async function guardarClaveAdmin(id) {
     await api('/admin/negocios/' + id + '/clave', {method: 'POST', body: {clave}});
     cerrarOverlay('ovEditar'); mostrar('adminMsg', `Listo. ${n ? n.nombre : 'El negocio'} ya puede entrar con la clave nueva. Envíasela por un medio privado.`, 'ok');
   } catch (e) { mostrar('edMsg', e.message); }
+}
+async function pintarPueblosAdmin() {
+  pueblosAdmin = await api('/pueblos');
+  document.getElementById('listaPueblosAdmin').innerHTML = pueblosAdmin.map(p =>
+    `<div class="prod-row"><span>📍 <b>${esc(p.nombre)}</b>${p.departamento ? ', ' + esc(p.departamento) : ''}<br><span style="font-size:12px;color:#888">${p.negocios} negocio${p.negocios === 1 ? '' : 's'} · radio ${String(p.radio_km).replace('.', ',')} km · <a href="https://www.google.com/maps?q=${p.lat},${p.lng}" target="_blank" rel="noopener">centro en el mapa</a></span></span>
+      <span style="display:flex;gap:6px"><button class="pill" onclick="editarPuebloAdmin(${p.id})">✏️</button>${p.negocios ? '' : `<button class="del" onclick="borrarPueblo(${p.id})">Borrar</button>`}</span></div>`).join('') || '<p style="color:#888">Aún no hay pueblos.</p>';
+}
+function editarPuebloAdmin(id) {
+  const p = pueblosAdmin.find(x => x.id === id); if (!p) return;
+  document.getElementById('editarCuerpo').innerHTML = `<h2>📍 Editar pueblo</h2>
+    <label>Nombre</label><input id="pbNombre" maxlength="60" value="${esc(p.nombre)}">
+    <label>Departamento</label><input id="pbDep" maxlength="60" value="${esc(p.departamento)}">
+    <label>Radio de la zona (km)</label><input id="pbRadio" type="number" min="1" max="40" step="0.5" value="${p.radio_km}">
+    <p style="font-size:12px;color:#6B7280">Los clientes a menos de esa distancia del centro del pueblo ven sus negocios y pueden pedir.</p>
+    <div id="edMsg" class="msg"></div>
+    <button class="btn-naranja" onclick="guardarPuebloAdmin(${id})">Guardar</button><button class="btn-gris" onclick="cerrarOverlay('ovEditar')">Cancelar</button>`;
+  abrirOverlay('ovEditar');
+}
+async function guardarPuebloAdmin(id) {
+  const v = x => document.getElementById(x).value;
+  try { await api('/admin/pueblos/' + id, {method: 'PUT', body: {nombre: v('pbNombre'), departamento: v('pbDep'), radio_km: v('pbRadio')}}); cerrarOverlay('ovEditar'); await pintarPueblosAdmin(); mostrar('pueblosMsg', 'Pueblo actualizado', 'ok'); }
+  catch (e) { mostrar('edMsg', e.message); }
+}
+async function borrarPueblo(id) {
+  if (!confirm('¿Borrar este pueblo?')) return;
+  try { await api('/admin/pueblos/' + id, {method: 'DELETE'}); await pintarPueblosAdmin(); } catch (e) { mostrar('pueblosMsg', e.message); }
 }
 async function pintarCategoriasAdmin() {
   await cargarCategorias();
@@ -1475,7 +1604,10 @@ function elegirPeriodoEst(pp) {
 async function cargarEstadisticas() {
   const [desde, hasta] = rangoPeriodo(periodoEst, 'estDesde', 'estHasta'), el = document.getElementById('estCuerpo');
   try {
-    const e = await api(`/admin/estadisticas?desde=${desde}&hasta=${hasta}`);
+    const selP = document.getElementById('estPueblo'), elegido = selP.value;
+    if (selP.options.length !== pueblosAdmin.length + 1) selP.innerHTML = '<option value="">📍 Todos los pueblos</option>' + pueblosAdmin.map(p => `<option value="${p.id}">📍 ${esc(p.nombre)}</option>`).join('');
+    selP.value = elegido;
+    const e = await api(`/admin/estadisticas?desde=${desde}&hasta=${hasta}&pueblo=${elegido}`);
     const pe = e.ventas ? Math.round(e.efectivo * 100 / e.ventas) : 0;
     const titulo = periodoEst === 'todo' ? 'desde el inicio' : desde === hasta ? fechaLarga(desde) : `${fechaLarga(desde)} – ${fechaLarga(hasta)}`;
     const conMov = e.negocios.filter(n => n.recibidos);
@@ -1566,9 +1698,9 @@ async function renderNegocioPanel(cargarForm) {
     alternarSiempre();
   }
   if (cargarForm || !listaCatProd.length) { await cargarCatProd(); if (editandoId === null) opcionesCatProd(document.getElementById('prodSeccion').value); }
-  document.getElementById('ubicNegocio').innerHTML = n.lat != null
-    ? `✅ Guardada · <a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">ver en el mapa</a>`
-    : '<span style="color:#B45309">⚠️ Sin ubicación. Mientras no la guardes, se cobra siempre el domicilio base.</span>';
+  document.getElementById('ubicNegocio').innerHTML = (n.pueblo ? `Pueblo: <b>📍 ${esc(n.pueblo.nombre)}</b>${n.pueblo.departamento ? ', ' + esc(n.pueblo.departamento) : ''}<br>` : '<b style="color:#991B1B">⚠️ Sin pueblo: tu negocio no aparece a los clientes.</b><br>')
+    + (n.lat != null ? `✅ Ubicación guardada · <a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">ver en el mapa</a>` : '<span style="color:#B45309">Ubicación sin guardar.</span>');
+  document.getElementById('avisoSinPueblo').classList.toggle('hidden', !!n.pueblo);
   ejemploDomicilio();
   renderProductos(n); renderPedidos(n.pedidos, true);
 }
@@ -1608,14 +1740,20 @@ async function guardarDomicilio() {
   } catch (e) { mostrar('domMsg', e.message); }
 }
 async function guardarUbicacionNegocio() {
-  if (!navigator.geolocation) return mostrar('domMsg', 'Tu navegador no permite usar la ubicación');
-  mostrar('domMsg', 'Buscando tu ubicación…', 'ok');
+  if (!navigator.geolocation) return mostrar('ubicMsg', 'Tu navegador no permite usar la ubicación');
+  mostrar('ubicMsg', 'Buscando tu ubicación…', 'ok');
   try {
-    const pos = await leerUbicacion();
-    await api('/mi-negocio/ajustes', {method: 'PUT', body: {lat: pos.coords.latitude, lng: pos.coords.longitude}});
-    await renderNegocioPanel(false); mostrar('domMsg', 'Ubicación del negocio guardada', 'ok');
+    const pos = await leerUbicacion(), body = {lat: pos.coords.latitude, lng: pos.coords.longitude};
+    let r = await api('/mi-negocio/ubicacion', {method: 'PUT', body});
+    if (r.necesita_nombre) {
+      const nombre = prompt('No pudimos reconocer el pueblo de esta ubicación.\n¿En qué pueblo está tu negocio?');
+      if (!nombre || !nombre.trim()) return mostrar('ubicMsg', 'Escribe el nombre del pueblo para guardar la ubicación');
+      r = await api('/mi-negocio/ubicacion', {method: 'PUT', body: {...body, pueblo_nombre: nombre.trim()}});
+    }
+    await renderNegocioPanel(false);
+    mostrar('ubicMsg', r.pueblo ? `Ubicación guardada. Tu negocio aparece a los clientes de ${r.pueblo.nombre}.` : 'Ubicación guardada', 'ok');
   } catch (e) {
-    mostrar('domMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
+    mostrar('ubicMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
   }
 }
 function alternarSiempre() { document.getElementById('bloqueHoras').classList.toggle('hidden', document.getElementById('hSiempre').checked); }
