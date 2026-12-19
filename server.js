@@ -93,6 +93,11 @@ async function iniciarDB() {
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS recoger_efectivo BOOLEAN NOT NULL DEFAULT true;
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS direccion TEXT NOT NULL DEFAULT '';
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'domicilio';`);
+  // Visitas anónimas: un número al azar del navegador, sin IP ni datos personales
+  await q(`CREATE TABLE IF NOT EXISTS visitas (dia DATE NOT NULL, visitante TEXT NOT NULL, pueblo_id INT, vistas INT NOT NULL DEFAULT 1, PRIMARY KEY (dia, visitante));
+           CREATE INDEX IF NOT EXISTS visitas_visitante ON visitas(visitante, dia);
+           CREATE TABLE IF NOT EXISTS visitas_negocio (dia DATE NOT NULL, visitante TEXT NOT NULL, negocio_id INT NOT NULL REFERENCES negocios(id) ON DELETE CASCADE,
+             PRIMARY KEY (dia, visitante, negocio_id));`);
   await q(`CREATE TABLE IF NOT EXISTS pueblos (
              id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, departamento TEXT NOT NULL DEFAULT '',
              lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, radio_km REAL NOT NULL DEFAULT 5,
@@ -369,6 +374,7 @@ async function limpiarDatosViejos() {
                        AND estado IN ('entregado','rechazado') RETURNING (SELECT 1)`);
     await q(`DELETE FROM imagenes i WHERE i.privada AND i.creado < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM pedidos p WHERE p.comprobante_id=i.id)`);
     await q(`UPDATE pedidos SET cliente_lat=NULL, cliente_lng=NULL WHERE cliente_lat IS NOT NULL AND creado < now() - interval '90 days'`);
+    await q(`DELETE FROM visitas WHERE dia < current_date - 400`); await q(`DELETE FROM visitas_negocio WHERE dia < current_date - 400`);
     await q(`DELETE FROM push_clientes c USING pedidos p WHERE p.id=c.pedido_id AND p.creado < now() - interval '7 days'`);
     await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
     if (r.rowCount) console.log('Limpieza: se borraron ' + r.rowCount + ' capturas de pago viejas');
@@ -385,6 +391,20 @@ app.get('/api/salud', h(async (req, res) => { await q('SELECT 1'); res.json({ ok
 
 // ---------- público ----------
 const productoPublico = p => ({ id: p.id, nombre: p.nombre, precio: p.precio, descripcion: p.descripcion, seccion: p.seccion, img: urlImg(p.img_id), agotado: p.agotado, adicionales: p.adicionales || [] });
+
+// Registro anónimo de visitas (para las estadísticas del admin)
+const hoyBogota = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+app.post('/api/visita', h(async (req, res) => {
+  limitar('visita:' + req.ip, 400, 60 * 60e3);
+  const b = req.body || {}, v = String(b.v || '');
+  if (!/^[a-z0-9]{16,40}$/.test(v)) return res.status(204).end();
+  const dia = hoyBogota(), pueblo = entero(b.pueblo_id) > 0 ? entero(b.pueblo_id) : null, negocio = entero(b.negocio_id) > 0 ? entero(b.negocio_id) : null;
+  if (b.pagina) await q(`INSERT INTO visitas (dia, visitante, pueblo_id) VALUES ($1,$2,$3)
+    ON CONFLICT (dia, visitante) DO UPDATE SET vistas = visitas.vistas + 1, pueblo_id = COALESCE(EXCLUDED.pueblo_id, visitas.pueblo_id)`, [dia, v, pueblo]);
+  else if (pueblo) await q(`INSERT INTO visitas (dia, visitante, pueblo_id) VALUES ($1,$2,$3) ON CONFLICT (dia, visitante) DO UPDATE SET pueblo_id = EXCLUDED.pueblo_id`, [dia, v, pueblo]);
+  if (negocio) await q(`INSERT INTO visitas_negocio (dia, visitante, negocio_id) SELECT $1,$2,id FROM negocios WHERE id=$3 ON CONFLICT DO NOTHING`, [dia, v, negocio]);
+  res.status(204).end();
+}));
 
 app.get('/api/negocios', h(async (req, res) => {
   const [ns, ps] = await Promise.all([
@@ -765,7 +785,8 @@ app.get('/api/admin/estadisticas', soloAdmin, h(async (req, res) => {
   const pid = entero(req.query.pueblo), FP = pid > 0 ? ` AND p.negocio_id IN (SELECT id FROM negocios WHERE pueblo_id=${pid})` : '';
   const W = `${FECHA_P} BETWEEN $1 AND $2${FP}`, args = [desde, hasta];
   const PRIMERO = `(SELECT ${TEL} AS tel, min(${FECHA_P}) AS primero FROM pedidos p WHERE true${FP} GROUP BY 1)`;
-  const [r, nuevos, negs, dias] = await Promise.all([
+  const FV = pid > 0 ? ` AND v.pueblo_id=${pid}` : '';
+  const [r, nuevos, negs, dias, vis, visDias, visNeg] = await Promise.all([
     q(`SELECT count(*)::int AS recibidos, count(*) FILTER (WHERE ${INGRESO})::int AS pedidos,
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS ventas,
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo'),0)::int AS efectivo,
@@ -786,10 +807,19 @@ app.get('/api/admin/estadisticas', soloAdmin, h(async (req, res) => {
     q(`SELECT to_char(${FECHA_P}, 'YYYY-MM-DD') AS fecha, count(*)::int AS recibidos,
         count(*) FILTER (WHERE ${INGRESO})::int AS pedidos, COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS ventas,
         count(DISTINCT ${TEL}) FILTER (WHERE (${TEL}, ${FECHA_P}) IN (SELECT tel, primero FROM ${PRIMERO} y))::int AS nuevos
-      FROM pedidos p WHERE ${W} GROUP BY 1 ORDER BY 1 DESC LIMIT 120`, args)
+      FROM pedidos p WHERE ${W} GROUP BY 1 ORDER BY 1 DESC LIMIT 120`, args),
+    q(`SELECT count(DISTINCT v.visitante)::int AS visitantes, COALESCE(SUM(v.vistas),0)::int AS vistas,
+        count(DISTINCT v.visitante) FILTER (WHERE (SELECT min(w.dia) FROM visitas w WHERE w.visitante=v.visitante) >= $1)::int AS nuevos
+      FROM visitas v WHERE v.dia BETWEEN $1 AND $2${FV}`, args),
+    q(`SELECT to_char(v.dia, 'YYYY-MM-DD') AS fecha, count(*)::int AS visitantes, SUM(v.vistas)::int AS vistas
+      FROM visitas v WHERE v.dia BETWEEN $1 AND $2${FV} GROUP BY 1 ORDER BY 1 DESC LIMIT 120`, args),
+    q(`SELECT vn.negocio_id AS id, count(DISTINCT vn.visitante)::int AS visitantes FROM visitas_negocio vn
+      ${pid > 0 ? 'JOIN negocios n ON n.id=vn.negocio_id AND n.pueblo_id=' + pid : ''} WHERE vn.dia BETWEEN $1 AND $2 GROUP BY 1`, args)
   ]);
-  const x = r.rows[0];
-  res.json({ desde, hasta, ...x, ticket: x.pedidos ? Math.round(x.ventas / x.pedidos) : 0, clientes_nuevos: nuevos.rows[0].n, negocios: negs.rows, dias: dias.rows });
+  const x = r.rows[0], vx = vis.rows[0];
+  const negocios = negs.rows.map(n => ({ ...n, visitantes: (visNeg.rows.find(v => v.id === n.id) || {}).visitantes || 0 }));
+  res.json({ desde, hasta, ...x, ticket: x.pedidos ? Math.round(x.ventas / x.pedidos) : 0, clientes_nuevos: nuevos.rows[0].n, negocios, dias: dias.rows,
+    visitas: { visitantes: vx.visitantes, vistas: vx.vistas, nuevos: vx.nuevos, dias: visDias.rows } });
 }));
 // Datos del responsable para la política de privacidad
 const LEGAL_CLAVES = ['resp_nombre', 'resp_documento', 'resp_correo', 'resp_whatsapp', 'resp_direccion'];

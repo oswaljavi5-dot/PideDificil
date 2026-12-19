@@ -704,6 +704,7 @@ const fechaCorta = f => new Date(f).toLocaleString('es-CO', {timeZone:'America/B
 let token = localStorage.getItem('pide_token') || null;
 let tipoSesion = localStorage.getItem('pide_tipo') || null;
 function guardarSesion(t, tipo) {
+  if (t) try { localStorage.setItem('pide_no_contar', '1'); } catch (e) {}   // este aparato es de un negocio o del admin: sus visitas no cuentan
   token = t; tipoSesion = tipo;
   if (t) { localStorage.setItem('pide_token', t); localStorage.setItem('pide_tipo', tipo); }
   else { localStorage.removeItem('pide_token'); localStorage.removeItem('pide_tipo'); }
@@ -947,7 +948,8 @@ async function mostrarLegal(cual) {
     <h3>Qué datos recogemos</h3><ul><li><b>Al hacer un pedido:</b> nombre, número de celular, dirección o barrio, notas del pedido y los productos que pides.</li>
       <li><b>Tu ubicación (GPS):</b> solo cuando haces un pedido, para confirmar que estás en el pueblo del negocio, mostrarte los negocios de tu pueblo, calcular el domicilio y ayudar a entregarlo.</li>
       <li><b>Captura del comprobante de pago</b>, si pagas por transferencia.</li>
-      <li><b>Notificaciones:</b> si las activas, un identificador técnico de tu navegador para avisarte cómo va tu pedido.</li></ul>
+      <li><b>Notificaciones:</b> si las activas, un identificador técnico de tu navegador para avisarte cómo va tu pedido.</li>
+      <li><b>Visitas:</b> contamos las visitas de forma anónima con un número al azar que se guarda en tu navegador, para saber cuántas personas usan la página. No guardamos tu nombre, tu IP ni tu ubicación exacta con ese número.</li></ul>
     <h3>Para qué los usamos</h3><p>Únicamente para gestionar y entregar tu pedido, verificar el pago, contactarte por el pedido (llamada o WhatsApp) y llevar las cuentas del negocio. No vendemos ni compartimos tus datos con terceros para publicidad.</p>
     <h3>Quién los ve</h3><p>El negocio al que le haces el pedido (y su domiciliario) y el administrador de la plataforma. Los datos se guardan en servidores de Render.</p>
     <h3>Cuánto tiempo los guardamos</h3><ul><li>Las capturas de pago y tu ubicación se borran automáticamente a los 90 días.</li><li>Los datos del pedido (productos, valores y datos de contacto) se conservan para la contabilidad de los negocios.</li></ul>
@@ -1029,7 +1031,26 @@ function buscarProductos(ps) {
   });
   return res.sort((a, b) => (b.abierto - a.abierto) || (a.p.agotado - b.p.agotado) || (b.enNombre - a.enNombre) || a.p.precio - b.p.precio).slice(0, 40);
 }
+// ---------- visitas anónimas (estadísticas del admin) ----------
+let visitaContada = false, puebloContado = null;
+function idVisitante() {
+  try {
+    let v = localStorage.getItem('pide_visitante');
+    if (!v) { v = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(36).padStart(2, '0')).join('').slice(0, 24); localStorage.setItem('pide_visitante', v); }
+    return v;
+  } catch (e) { return null; }
+}
+function enviarVisita(datos) {
+  if (token || localStorage.getItem('pide_no_contar')) return;   // negocios y admin no cuentan como visitas
+  const v = idVisitante(); if (!v) return;
+  try { fetch('/api/visita', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({v, ...datos}), keepalive: true}).catch(() => {}); } catch (e) {}
+}
+function contarVisita() {
+  if (!visitaContada) { if (estadoPueblo === 'buscando') return; visitaContada = true; puebloContado = puebloActual ? puebloActual.id : null; enviarVisita({pagina: 1, pueblo_id: puebloContado}); }
+  else if (puebloActual && puebloActual.id !== puebloContado) { puebloContado = puebloActual.id; enviarVisita({pueblo_id: puebloContado}); }
+}
 function renderNegocios() {
+  contarVisita();
   if (ubicarAlVolver && !negocioActual) { ubicarAlVolver = false; return detectarPueblo(false); }
   if (estadoPueblo !== 'listo' || !puebloActual) {
     document.getElementById('cats').innerHTML = '';
@@ -1069,6 +1090,8 @@ function abrirNegocio(id, productoId, desdeHistorial) {
   const n = negocioActual, e = estado(n);
   document.getElementById('listaNegocios').style.display = 'none';
   document.getElementById('vistaCliente').classList.add('en-tienda');
+  if (!visitaContada) { visitaContada = true; puebloContado = n.pueblo_id; enviarVisita({pagina: 1, pueblo_id: n.pueblo_id, negocio_id: n.id}); }
+  else enviarVisita({negocio_id: n.id});
   const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
   const tarjeta = p => {
     const bloqueado = !e.abierto || p.agotado;
@@ -1989,6 +2012,24 @@ function elegirPeriodoEst(pp) {
   if (pp === 'otro' && !document.getElementById('estDesde').value) { const [a, b] = rangoPeriodo('mes'); document.getElementById('estDesde').value = a; document.getElementById('estHasta').value = b; }
   cargarEstadisticas();
 }
+// Une los días con pedidos y los días con visitas
+function diasEst(e) {
+  const m = {};
+  (e.dias || []).forEach(d => m[d.fecha] = {visitantes: 0, ...d});
+  ((e.visitas && e.visitas.dias) || []).forEach(v => { m[v.fecha] = Object.assign(m[v.fecha] || {fecha: v.fecha, pedidos: 0, ventas: 0, nuevos: 0}, {visitantes: v.visitantes}); });
+  return Object.values(m).sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+function bloqueVisitas(e) {
+  const v = e.visitas || {visitantes: 0, vistas: 0, nuevos: 0};
+  const conv = v.visitantes ? Math.round(e.clientes * 1000 / v.visitantes) / 10 : 0;
+  return `<div class="sec-titulo" style="margin-top:4px">👀 Visitas a la página</div>
+    <div class="kpis">
+      <div class="kpi"><div class="et">👤 Personas que entraron</div><div class="v">${v.visitantes}</div></div>
+      <div class="kpi"><div class="et">🔁 Visitas en total</div><div class="v">${v.vistas}</div></div>
+      <div class="kpi verde"><div class="et">🆕 Personas nuevas</div><div class="v">${v.nuevos}</div></div>
+      <div class="kpi"><div class="et">🎯 Hicieron pedido</div><div class="v">${v.visitantes ? String(conv).replace('.', ',') + '%' : '—'}</div></div>
+    </div><div class="sec-titulo">🛵 Pedidos y ventas</div>`;
+}
 async function cargarEstadisticas() {
   const [desde, hasta] = rangoPeriodo(periodoEst, 'estDesde', 'estHasta'), el = document.getElementById('estCuerpo');
   try {
@@ -1998,10 +2039,11 @@ async function cargarEstadisticas() {
     const e = await api(`/admin/estadisticas?desde=${desde}&hasta=${hasta}&pueblo=${elegido}`);
     const pe = e.ventas ? Math.round(e.efectivo * 100 / e.ventas) : 0;
     const titulo = periodoEst === 'todo' ? 'desde el inicio' : desde === hasta ? fechaLarga(desde) : `${fechaLarga(desde)} – ${fechaLarga(hasta)}`;
-    const conMov = e.negocios.filter(n => n.recibidos);
+    const conMov = e.negocios.filter(n => n.recibidos || n.visitantes);
     el.innerHTML = `
       <div class="conta-total"><div class="et">Ventas de todos los negocios · ${esc(titulo)}</div><div class="v">${money(e.ventas)}</div>
         <div class="sub"><span>${plural(e.pedidos, 'pedido pagado', 'pedidos pagados')}</span><span>Domicilios ${money(e.domicilios)}</span></div></div>
+      ${bloqueVisitas(e)}
       <div class="kpis">
         <div class="kpi"><div class="et">🧾 Pedidos recibidos</div><div class="v">${e.recibidos}</div></div>
         <div class="kpi"><div class="et">💳 Ticket promedio</div><div class="v">${money(e.ticket)}</div></div>
@@ -2014,13 +2056,13 @@ async function cargarEstadisticas() {
       </div>
       ${e.en_curso || e.rechazados ? `<div class="aviso ambar" style="font-size:13px">${e.en_curso ? `⏳ ${plural(e.en_curso, 'pedido en curso', 'pedidos en curso')} (todavía no cuentan como venta)` : ''}${e.en_curso && e.rechazados ? '<br>' : ''}${e.rechazados ? `❌ ${plural(e.rechazados, 'pedido rechazado', 'pedidos rechazados')}` : ''}</div>` : ''}
       <div class="est-tablas"><div><div class="sec-titulo">Por negocio</div>
-      ${conMov.length ? `<table class="tabla"><tr><th>Negocio</th><th class="n">Pedidos</th><th class="n">Ventas</th></tr>
-        ${conMov.map(n => `<tr><td>${icono(n.categoria)} ${esc(n.nombre)}<div style="font-size:11px;color:#888">💵 ${money(n.efectivo)} · 📲 ${money(n.transferencia)}</div></td><td class="n">${n.pedidos}${n.recibidos !== n.pedidos ? `<span style="color:#888"> / ${n.recibidos}</span>` : ''}</td><td class="n"><b>${money(n.ventas)}</b></td></tr>`).join('')}</table>
-        ${e.negocios.length > conMov.length ? `<p style="font-size:12px;color:#888;margin-top:6px">Sin pedidos en este periodo: ${e.negocios.filter(n => !n.recibidos).map(n => esc(n.nombre)).join(', ')}</p>` : ''}`
+      ${conMov.length ? `<table class="tabla"><tr><th>Negocio</th><th class="n">Visitas</th><th class="n">Pedidos</th><th class="n">Ventas</th></tr>
+        ${conMov.map(n => `<tr><td>${icono(n.categoria)} ${esc(n.nombre)}<div style="font-size:11px;color:#888">💵 ${money(n.efectivo)} · 📲 ${money(n.transferencia)}</div></td><td class="n">${n.visitantes}</td><td class="n">${n.pedidos}${n.recibidos !== n.pedidos ? `<span style="color:#888"> / ${n.recibidos}</span>` : ''}</td><td class="n"><b>${money(n.ventas)}</b></td></tr>`).join('')}</table>
+        ${e.negocios.length > conMov.length ? `<p style="font-size:12px;color:#888;margin-top:6px">Sin visitas ni pedidos en este periodo: ${e.negocios.filter(n => !n.recibidos && !n.visitantes).map(n => esc(n.nombre)).join(', ')}</p>` : ''}`
         : '<p style="color:#888;font-size:14px">No hubo pedidos en este periodo.</p>'}</div>
-      ${e.dias.length > 1 ? `<div><div class="sec-titulo">Por día</div><table class="tabla"><tr><th>Día</th><th class="n">Pedidos</th><th class="n">Ventas</th><th class="n">Nuevos</th></tr>
-        ${e.dias.map(d => `<tr><td>${esc(fechaLarga(d.fecha))}</td><td class="n">${d.pedidos}</td><td class="n">${money(d.ventas)}</td><td class="n">${d.nuevos}</td></tr>`).join('')}</table></div>` : ''}</div>
-      <p style="font-size:12px;color:#888;margin-top:10px">Ventas = transferencias confirmadas + efectivo entregado. "Pedidos" muestra pagados / recibidos. Un cliente es un número de celular; es nuevo si hizo su primer pedido en este periodo.</p>`;
+      ${diasEst(e).length > 1 ? `<div><div class="sec-titulo">Por día</div><table class="tabla"><tr><th>Día</th><th class="n">Visitas</th><th class="n">Pedidos</th><th class="n">Ventas</th><th class="n">Nuevos</th></tr>
+        ${diasEst(e).map(d => `<tr><td>${esc(fechaLarga(d.fecha))}</td><td class="n">${d.visitantes}</td><td class="n">${d.pedidos}</td><td class="n">${money(d.ventas)}</td><td class="n">${d.nuevos}</td></tr>`).join('')}</table></div>` : ''}</div>
+      <p style="font-size:12px;color:#888;margin-top:10px">Ventas = transferencias confirmadas + efectivo entregado. "Pedidos" muestra pagados / recibidos. Visitas: cada persona se cuenta una vez por día y por celular o computador, de forma anónima; no cuentan las visitas con sesión de negocio o admin abierta. Un cliente es un número de celular; es nuevo si hizo su primer pedido en este periodo.</p>`;
   } catch (err) { el.innerHTML = `<div class="aviso rojo">${esc(err.message)}</div>`; }
 }
 async function eliminarNegocio(id) {
