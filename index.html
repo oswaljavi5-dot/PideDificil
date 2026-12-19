@@ -270,6 +270,30 @@
     #zonaImpresion .ticket{box-shadow:none;padding:0 1mm}
   }
 
+  .cab-sub{font-size:13px;color:#6B7280;margin-top:2px}
+  .lista-cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .lista-cab h2{margin:0}
+  .lista-cab input{flex:1 1 220px;max-width:360px;margin:0!important}
+  .cuenta-gris{background:#E5E7EB;color:#374151;border-radius:10px;padding:1px 9px;font-size:13px;vertical-align:middle}
+  @media(min-width:1000px){
+    .panel:has(#panelAdmin:not(.hidden)){max-width:1320px;padding:22px 28px}
+    #cabAdmin{padding:18px 22px} #cabAdmin h2{font-size:24px}
+    #cuerpoAdmin{display:grid;grid-template-columns:210px minmax(0,1fr);gap:22px;align-items:start}
+    #cuerpoAdmin .tabs{flex-direction:column;position:sticky;top:16px;padding:8px;margin:0}
+    #cuerpoAdmin .tabs button{flex:none;justify-content:flex-start;text-align:left;padding:13px 14px;font-size:14px;display:flex;align-items:center;gap:6px}
+    #aTabNegocios:not(.hidden){display:grid;grid-template-columns:370px minmax(0,1fr);gap:18px;align-items:start}
+    #aTabNegocios > .card-panel{margin:0}
+    #aTabNegocios #cardSolicitudes{grid-column:1/-1}
+    #cardCrear{position:sticky;top:16px}
+    #listaAdmin{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;align-items:start}
+    #listaAdmin > .aviso,#listaAdmin > details,#listaAdmin > p{grid-column:1/-1;margin:0}
+    #listaAdmin .neg-admin{border:1px solid #E5E7EB;border-radius:14px;padding:14px;margin:0;background:#FCFCFD}
+    #aTabEstadisticas .card-panel{padding:22px 26px}
+    #estCuerpo .kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .est-tablas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}
+    #aTabAjustes:not(.hidden){column-count:2;column-gap:18px}
+    #aTabAjustes .card-panel{break-inside:avoid;display:inline-block;width:100%;margin:0 0 18px}
+  }
   /* ---------- carrito flotante ---------- */
   .carrito-flotante{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:40;width:calc(100% - 28px);max-width:480px;
     display:flex;align-items:center;gap:12px;background:var(--verde);color:white;border:none;border-radius:18px;padding:14px 18px;font:inherit;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 10px 28px #0005}
@@ -436,16 +460,18 @@
   </div>
 
   <div id="panelAdmin" class="hidden">
-    <div class="card-panel" style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">🛠️ Panel Admin</h2>
+    <div class="card-panel" id="cabAdmin" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><h2 style="margin:0">🛠️ Panel Admin</h2>
+      <p class="cab-sub">Negocios, pueblos y estadísticas de PideYa</p></div>
       <button class="pill" onclick="cerrarSesion()">Cerrar sesión</button></div>
-    <div class="tabs" role="tablist">
+    <div id="cuerpoAdmin">
+    <div class="tabs" id="tabsAdmin" role="tablist">
       <button class="act" id="aTabBtnNegocios" onclick="irTabAdmin('negocios')">🏪 Negocios<span id="badgeSolicitudes"></span></button>
       <button id="aTabBtnEstadisticas" onclick="irTabAdmin('estadisticas')">📊 Estadísticas</button>
       <button id="aTabBtnAjustes" onclick="irTabAdmin('ajustes')">⚙️ Ajustes</button>
     </div>
     <div id="aTabNegocios">
     <div class="card-panel hidden" id="cardSolicitudes"><h2>🆕 Solicitudes de registro</h2><div id="listaSolicitudes"></div></div>
-    <div class="card-panel"><h2>+ Crear negocio</h2>
+    <div class="card-panel" id="cardCrear"><h2>+ Crear negocio</h2>
       <label>Nombre del negocio</label><input id="nuevoNombre" placeholder="Ej: Hamburguesas El Flaco">
       <label>Usuario (para entrar)</label><input id="nuevoUser" placeholder="Ej: flaco" autocapitalize="none">
       <label>Clave (mínimo 6 caracteres)</label><input id="nuevoPass" placeholder="Ej: flaco2026">
@@ -457,7 +483,8 @@
       <div class="foto-prev" id="prevNuevo"><img alt="Vista previa"></div>
       <div id="adminMsg" class="msg"></div>
       <button class="btn-naranja" id="btnCrear" onclick="crearNegocio()">+ Crear acceso para negocio</button></div>
-    <div class="card-panel"><h2>Negocios creados</h2><div id="listaAdmin"></div></div>
+    <div class="card-panel" id="cardListaAdmin"><div class="lista-cab"><h2>Negocios <span id="cuentaNegocios" class="cuenta-gris"></span></h2>
+      <input id="buscarAdmin" type="search" placeholder="🔍 Buscar por nombre, usuario o pueblo" oninput="filtrarAdmin()" aria-label="Buscar negocio"></div><div id="listaAdmin"></div></div>
     </div>
     <div id="aTabEstadisticas" class="hidden">
       <div class="card-panel"><h2>📊 Estadísticas generales</h2>
@@ -499,6 +526,7 @@
         <label>Dirección (opcional)</label><input id="resp_direccion" maxlength="120" placeholder="Ej: Calle 5 # 4-30, El Difícil">
         <div id="legalMsg" class="msg"></div>
         <button class="btn-naranja" onclick="guardarLegal()">Guardar</button></div>
+    </div>
     </div>
   </div>
 
@@ -1743,6 +1771,14 @@ function opcionesPueblo(sel, actual, conNuevo) {
   document.getElementById(sel).innerHTML = '<option value="">' + (actual ? 'Sin pueblo' : 'Elige el pueblo') + '</option>' + (conNuevo ? OPC_NUEVO_PUEBLO : '') +
     pueblosAdmin.map(p => `<option value="${p.id}" ${p.id === actual ? 'selected' : ''}>📍 ${esc(p.nombre)}${p.departamento ? ' · ' + esc(p.departamento) : ''}</option>`).join('');
 }
+function filtrarAdmin() {
+  const t = sinTildes(document.getElementById('buscarAdmin').value.trim());
+  let vis = 0;
+  document.querySelectorAll('#listaAdmin .neg-admin').forEach(el => { const ok = !t || el.dataset.busca.includes(t); el.style.display = ok ? 'block' : 'none'; if (ok) vis++; });
+  let msg = document.getElementById('sinResultadosAdmin');
+  if (!msg) { msg = document.createElement('p'); msg.id = 'sinResultadosAdmin'; msg.style.cssText = 'color:#888;grid-column:1/-1'; document.getElementById('listaAdmin').appendChild(msg); }
+  msg.textContent = t && !vis ? 'Ningún negocio coincide con la búsqueda.' : '';
+}
 async function renderAdmin() {
   let [lista] = await Promise.all([api('/admin/negocios'), cargarCategorias(), api('/pueblos').then(p => pueblosAdmin = p)]);
   if (!document.getElementById('nuevoPueblo').value) opcionesPueblo('nuevoPueblo', null);
@@ -1753,11 +1789,13 @@ async function renderAdmin() {
   const sinPueblo = lista.filter(n => !n.pueblo_id);
   if (!document.getElementById('nuevoCat').value) opcionesCategoria('nuevoCat', '');
   document.getElementById('listaAdmin').innerHTML = lista.length ? lista.map(n =>
-    `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">${n.pueblo ? '📍 ' + esc(n.pueblo) : '<b style="color:#991B1B">📍 Sin pueblo (no aparece a los clientes)</b>'} • Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
+    `<div class="prod-row neg-admin" style="display:block" data-busca="${esc(sinTildes([n.nombre, n.usuario, n.pueblo || 'sin pueblo', n.categoria].join(' ')))}"><b>${esc(n.nombre)}</b><br><span style="font-size:12px;color:#777">${n.pueblo ? '📍 ' + esc(n.pueblo) : '<b style="color:#991B1B">📍 Sin pueblo (no aparece a los clientes)</b>'} • Usuario: ${esc(n.usuario)} • ${icono(n.categoria)} ${esc(n.categoria)} • WhatsApp ${esc(n.whatsapp)} • ${n.productos} productos • ${n.pedidos} pedidos • ${n.tiene_qr ? 'QR listo' : '<b style="color:#B45309">sin QR (solo efectivo)</b>'}</span>
       ${n.pueblo_id ? '' : `<div class="aviso rojo" style="margin:8px 0 0;font-size:13px">Este negocio no le aparece a ningún cliente. ${n.tiene_ubicacion ? `<a href="https://www.google.com/maps?q=${n.lat},${n.lng}" target="_blank" rel="noopener">Ver su ubicación en el mapa</a>` : 'Todavía no guarda su ubicación.'}
         <div style="display:flex;gap:6px;margin-top:6px"><select id="asPueblo${n.id}" class="campo" style="margin:0;flex:1">${'<option value="">Elige el pueblo</option>' + OPC_NUEVO_PUEBLO + pueblosAdmin.map(p => `<option value="${p.id}">📍 ${esc(p.nombre)}</option>`).join('')}</select><button class="add" style="margin:0;white-space:nowrap" onclick="asignarPueblo(${n.id})">Asignar</button></div></div>`}
       <div class="acc-neg"><button class="pill" onclick="editarNegocioAdmin(${n.id})">✏️ Editar</button><button class="pill" onclick="claveNegocioAdmin(${n.id})">🔑 Nueva clave</button>${n.enlace ? `<a class="pill" style="text-decoration:none" href="/${esc(n.enlace)}" target="_blank">👁️ Ver</a>` : ''}<button class="del" onclick="eliminarNegocio(${n.id})">Eliminar</button></div></div>`).join('')
     : '<p style="color:#888">Todavía no has creado negocios.</p>';
+  document.getElementById('cuentaNegocios').textContent = lista.length;
+  if (document.getElementById('buscarAdmin').value) filtrarAdmin();
   if (sinPueblo.length) document.getElementById('listaAdmin').insertAdjacentHTML('afterbegin', `<div class="aviso rojo" style="font-size:14px">⚠️ <b>${sinPueblo.length} negocio${sinPueblo.length === 1 ? '' : 's'} sin pueblo</b>: no ${sinPueblo.length === 1 ? 'le aparece' : 'les aparecen'} a ningún cliente. Asígnales su pueblo abajo.</div>`);
   if (rechazados.length) document.getElementById('listaAdmin').innerHTML += `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:#6B7280">Registros rechazados (${rechazados.length})</summary>
     ${rechazados.map(n => `<div class="prod-row" style="display:block"><b>${esc(n.nombre)}</b> <span style="font-size:12px;color:#777">· ${esc(n.pueblo_solicitado || '')} · ${esc(n.dueno || '')}${n.motivo_rechazo ? ' · Motivo: ' + esc(n.motivo_rechazo) : ''}</span>
@@ -1968,13 +2006,13 @@ async function cargarEstadisticas() {
         <div class="conta-caja tr"><div class="et">📲 Transferencias</div><div class="v">${money(e.transferencia)}</div><small>${e.ventas ? 100 - pe : 0}%</small></div>
       </div>
       ${e.en_curso || e.rechazados ? `<div class="aviso ambar" style="font-size:13px">${e.en_curso ? `⏳ ${plural(e.en_curso, 'pedido en curso', 'pedidos en curso')} (todavía no cuentan como venta)` : ''}${e.en_curso && e.rechazados ? '<br>' : ''}${e.rechazados ? `❌ ${plural(e.rechazados, 'pedido rechazado', 'pedidos rechazados')}` : ''}</div>` : ''}
-      <div class="sec-titulo">Por negocio</div>
+      <div class="est-tablas"><div><div class="sec-titulo">Por negocio</div>
       ${conMov.length ? `<table class="tabla"><tr><th>Negocio</th><th class="n">Pedidos</th><th class="n">Ventas</th></tr>
         ${conMov.map(n => `<tr><td>${icono(n.categoria)} ${esc(n.nombre)}<div style="font-size:11px;color:#888">💵 ${money(n.efectivo)} · 📲 ${money(n.transferencia)}</div></td><td class="n">${n.pedidos}${n.recibidos !== n.pedidos ? `<span style="color:#888"> / ${n.recibidos}</span>` : ''}</td><td class="n"><b>${money(n.ventas)}</b></td></tr>`).join('')}</table>
         ${e.negocios.length > conMov.length ? `<p style="font-size:12px;color:#888;margin-top:6px">Sin pedidos en este periodo: ${e.negocios.filter(n => !n.recibidos).map(n => esc(n.nombre)).join(', ')}</p>` : ''}`
-        : '<p style="color:#888;font-size:14px">No hubo pedidos en este periodo.</p>'}
-      ${e.dias.length > 1 ? `<div class="sec-titulo">Por día</div><table class="tabla"><tr><th>Día</th><th class="n">Pedidos</th><th class="n">Ventas</th><th class="n">Nuevos</th></tr>
-        ${e.dias.map(d => `<tr><td>${esc(fechaLarga(d.fecha))}</td><td class="n">${d.pedidos}</td><td class="n">${money(d.ventas)}</td><td class="n">${d.nuevos}</td></tr>`).join('')}</table>` : ''}
+        : '<p style="color:#888;font-size:14px">No hubo pedidos en este periodo.</p>'}</div>
+      ${e.dias.length > 1 ? `<div><div class="sec-titulo">Por día</div><table class="tabla"><tr><th>Día</th><th class="n">Pedidos</th><th class="n">Ventas</th><th class="n">Nuevos</th></tr>
+        ${e.dias.map(d => `<tr><td>${esc(fechaLarga(d.fecha))}</td><td class="n">${d.pedidos}</td><td class="n">${money(d.ventas)}</td><td class="n">${d.nuevos}</td></tr>`).join('')}</table></div>` : ''}</div>
       <p style="font-size:12px;color:#888;margin-top:10px">Ventas = transferencias confirmadas + efectivo entregado. "Pedidos" muestra pagados / recibidos. Un cliente es un número de celular; es nuevo si hizo su primer pedido en este periodo.</p>`;
   } catch (err) { el.innerHTML = `<div class="aviso rojo">${esc(err.message)}</div>`; }
 }
