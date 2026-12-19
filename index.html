@@ -52,6 +52,7 @@
   .item img,.item .mini{width:64px;height:64px;border-radius:10px;object-fit:cover;flex-shrink:0}
   .mini{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:24px}
   .item b{color:var(--verde);display:block}
+  .chip-recoger{display:inline-block;background:#FEF3C7;color:#92400E;font-weight:800;font-size:12px;padding:4px 10px;border-radius:10px;letter-spacing:.3px}
   .adic-linea{display:block;font-size:12px;color:#047857;font-weight:500;margin-top:1px;line-height:1.3}
   .adic-fila{display:flex;gap:6px;align-items:center}
   .adic-fila input{margin:4px 0!important}
@@ -268,6 +269,62 @@
     #zonaImpresion{display:block!important}
     #zonaImpresion .ticket{box-shadow:none;padding:0 1mm}
   }
+
+  /* ---------- carrito flotante ---------- */
+  .carrito-flotante{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:40;width:calc(100% - 28px);max-width:480px;
+    display:flex;align-items:center;gap:12px;background:var(--verde);color:white;border:none;border-radius:18px;padding:14px 18px;font:inherit;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 10px 28px #0005}
+  .carrito-flotante.hidden{display:none}
+  .carrito-flotante .cf-cuenta{background:white;color:var(--verde-oscuro);min-width:28px;height:28px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:14px;padding:0 7px}
+  .carrito-flotante .cf-txt{flex:1;text-align:left}
+  .carrito-flotante.salta{animation:saltaf .45s}
+  @keyframes saltaf{40%{transform:translateX(-50%) scale(1.05)}}
+  @media (prefers-reduced-motion: reduce){.carrito-flotante.salta{animation:none}}
+  body.con-carrito{padding-bottom:96px}
+  body.con-carrito .aviso-flotante{bottom:calc(92px + env(safe-area-inset-bottom))}
+  header .botones{max-width:none;flex-wrap:nowrap}
+  @media(min-width:700px){.carrito-flotante{left:auto;right:28px;transform:none;width:auto;min-width:300px}@keyframes saltaf{40%{transform:scale(1.05)}}}
+  /* ---------- tienda del negocio ---------- */
+  #vistaCliente.en-tienda .buscador,#vistaCliente.en-tienda .cats,#vistaCliente.en-tienda #btnVolver{display:none!important}
+  .tienda{background:white;margin:14px;border-radius:22px;box-shadow:0 3px 12px #0001}
+  .t-portada{position:relative;border-radius:22px 22px 0 0;overflow:hidden}
+  .t-portada>img,.t-portada>.sinfoto{width:100%;height:190px;object-fit:cover;display:block}
+  .t-portada>.sinfoto{height:140px}
+  .t-circulo{position:absolute;top:12px;width:44px;height:44px;border-radius:50%;border:none;background:#fffffff2;color:#111827;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 2px 10px #0003}
+  .t-circulo.izq{left:12px} .t-circulo.der{right:12px}
+  .t-info{padding:16px 18px 6px}
+  .t-info h2{font-size:24px;line-height:1.15;margin-bottom:2px}
+  .t-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .t-chips span{background:#F3F4F6;color:#374151;font-size:12px;font-weight:600;padding:6px 10px;border-radius:12px}
+  .t-nav{position:sticky;top:var(--alto-header,76px);z-index:5;background:white;display:flex;gap:8px;overflow-x:auto;padding:12px 18px;border-bottom:1px solid #F3F4F6;scrollbar-width:none}
+  .t-nav button{flex:none;border:1px solid #E5E7EB;background:white;color:#374151;font:inherit;font-size:13px;font-weight:600;padding:8px 14px;border-radius:18px;cursor:pointer}
+  .t-nav button.act{background:var(--negro);color:white;border-color:var(--negro)}
+  .t-menu{padding:4px 18px 20px}
+  .tienda:has(.t-nav) .t-sec{scroll-margin-top:120px}
+  .t-sec{font-size:18px;margin:20px 0 4px;color:#111827}
+  .t-grid{display:grid;grid-template-columns:1fr}
+  .t-prod{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:14px 0;border-bottom:1px solid #F3F4F6}
+  .t-prod.agotado .t-txt,.t-prod.agotado img{opacity:.45}
+  .t-prod.resaltado{background:#ECFDF5;box-shadow:0 0 0 2px var(--verde);border-radius:12px}
+  .t-txt{min-width:0;flex:1}
+  .t-nom{font-size:16px;font-weight:600;color:#111827;line-height:1.25}
+  .t-desc{font-size:13px;color:#6B7280;line-height:1.35;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .t-precio{font-size:15px;font-weight:700;color:var(--verde-oscuro);margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .t-precio .personalizable{margin-left:0}
+  .t-foto{position:relative;flex:none;width:104px;height:104px}
+  .t-foto img{width:100%;height:100%;object-fit:cover;border-radius:14px;display:block}
+  .t-foto.sin{width:auto;height:auto}
+  .t-mas{position:absolute;right:-6px;bottom:-6px;width:40px;height:40px;border-radius:50%;border:3px solid white;background:var(--verde);color:white;font-size:24px;font-weight:700;line-height:1;cursor:pointer;box-shadow:0 2px 8px #0003;display:flex;align-items:center;justify-content:center}
+  .t-mas.sola{position:static;width:auto;height:44px;border:none;border-radius:22px;padding:0 16px;font-size:14px;box-shadow:none}
+  .t-mas:disabled{background:#9CA3AF;cursor:not-allowed}
+  .t-agotado{position:absolute;inset:auto 0 6px 0;text-align:center;font-size:12px;font-weight:700;color:#991B1B}
+  .t-foto.sin .t-agotado{position:static}
+  @media(min-width:700px){
+    .tienda{max-width:1000px;margin:18px auto}
+    .t-portada>img{height:280px} .t-portada>.sinfoto{height:170px}
+    .t-info{padding:22px 28px 8px} .t-info h2{font-size:30px}
+    .t-nav{padding:12px 28px} .t-menu{padding:4px 28px 28px}
+    .t-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+  }
   /* Computador y tablet: contenido centrado y tarjetas de tamaño normal */
   @media(min-width:700px){
     header .top{max-width:1072px;margin:0 auto}
@@ -301,13 +358,14 @@
 <div id="vistaCliente">
 <header>
   <div class="top"><div><h1>🍔 Pide<span>Ya</span></h1><p><button class="btn-pueblo hidden" id="btnPueblo" onclick="abrirSelectorPueblo()">📍 <span id="nombrePueblo"></span> ▾</button><span id="sinPueblo">Domicilio rápido</span></p></div>
-  <div class="botones"><button class="btn-carrito" id="btnCarrito" onclick="abrirCarrito()">🛒 Carrito<span class="cuenta" id="cuentaCarrito">0</span></button><button class="btn-admin" onclick="abrirSeguimiento()">📦 Mi pedido</button><button class="btn-admin" onclick="irPanel()">👤 Soy Negocio / Admin</button></div></div>
+  <div class="botones"><button class="btn-admin" onclick="abrirSeguimiento()">📦 Mi pedido</button><button class="btn-admin" onclick="irPanel()">👤 Soy negocio</button></div></div>
 </header>
 <div class="buscador">🔍 <input id="buscador" type="text" placeholder="Busca un plato o un negocio: salchipapa, pizza…" oninput="filtrar()" enterkeyhint="search"><button class="limpiar" id="btnLimpiar" onclick="limpiarBusqueda()" aria-label="Borrar búsqueda">✕</button></div>
 <div class="cats" id="cats"></div>
 <button id="btnVolver" class="volver" onclick="volver()">← Volver a negocios</button>
 <div id="listaNegocios"><p class="vacio">Cargando negocios…</p></div>
 <div id="contenedorDetalle"></div>
+<button id="btnCarrito" class="carrito-flotante hidden" onclick="abrirCarrito()" aria-label="Ver carrito"><span class="cf-cuenta" id="cuentaCarrito">0</span><span class="cf-txt">Ver carrito</span><span class="cf-total" id="totalFlotante"></span></button>
 <div class="pie"><a onclick="abrirRegistro()" style="font-size:14px">🏪 ¿Tienes un negocio? Regístralo gratis</a><br><a onclick="mostrarLegal('privacidad')">Política de privacidad</a> · <a onclick="mostrarLegal('terminos')">Términos y condiciones</a><br>© PideYa · Domicilios en tu pueblo</div>
 
 </div>
@@ -554,6 +612,16 @@
       <div id="ejemploDom" class="aviso verde hidden" style="font-size:13px"></div>
       <div id="domMsg" class="msg"></div>
       <button class="btn-naranja" onclick="guardarDomicilio()">Guardar domicilio</button></div>
+    <div class="card-panel"><h2>🏪 Recoger en el local</h2>
+      <p style="font-size:13px;color:#6B7280">Deja que tus clientes pidan y pasen a recoger, sin pagar domicilio.</p>
+      <label class="check"><input type="checkbox" id="rcActivo" onchange="document.getElementById('rcOpciones').classList.toggle('hidden', !this.checked)"> Ofrecer recogida en el local</label>
+      <div id="rcOpciones" class="hidden">
+        <label>Dirección del local (la ve el cliente)</label><input id="rcDireccion" maxlength="120" placeholder="Ej: Calle 4 #5-20, frente al parque">
+        <label class="check"><input type="checkbox" id="rcEfectivo"> Aceptar pago en efectivo al recoger</label>
+        <p style="font-size:12px;color:#6B7280;margin-top:-4px">Si lo desactivas, quien recoge debe pagar antes por transferencia.</p>
+      </div>
+      <div id="rcMsg" class="msg"></div>
+      <button class="btn-naranja" onclick="guardarRecoger()">Guardar</button></div>
 
     <div class="card-panel"><h2>🖼️ Foto de portada</h2>
       <input id="portadaImg" type="file" accept="image/*" onchange="subirPortada(this)">
@@ -970,20 +1038,44 @@ function abrirNegocio(id, productoId, desdeHistorial) {
   document.title = negocioActual.nombre + ' · PideYa';
   const n = negocioActual, e = estado(n);
   document.getElementById('listaNegocios').style.display = 'none';
-  document.getElementById('btnVolver').style.display = 'block';
+  document.getElementById('vistaCliente').classList.add('en-tienda');
   const grupos = agruparSecciones(n.productos), conTitulos = grupos.length > 1 || (grupos[0] && grupos[0].seccion);
-  const prods = grupos.map(g => (conTitulos ? `<div class="sec-titulo">${esc(g.seccion || 'Otros')}</div>` : '') +
-    g.items.map(p => {
-      const bloqueado = !e.abierto || p.agotado;
-      return `<div class="item ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}"><div class="datos" style="display:flex;gap:10px;align-items:center">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : `<div class="mini">${icono(n.categoria)}</div>`}<div>${esc(p.nombre)}${p.descripcion ? `<span class="desc">${esc(p.descripcion)}</span>` : ''}<b>${money(p.precio)}</b>${(p.adicionales || []).length ? '<span class="personalizable">➕ Con adicionales</span>' : ''}</div></div><button class="add" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})">${p.agotado ? 'Agotado' : (!e.abierto ? 'Cerrado' : '+ Agregar')}</button></div>`;
-    }).join('')).join('');
-  document.getElementById('contenedorDetalle').innerHTML = `<div class="detalle">${portada(n)}<div class="detalle-body"><h3>${esc(n.nombre)}</h3>${n.enlace ? `<button class="compartir" onclick="compartirNegocio('${esc(n.id)}')">🔗 Compartir este negocio</button>` : ''}${lineaEstado(n)}<p style="font-size:13px;color:#666;margin:6px 0">${textoDomicilio(n)} • ${n.qr ? 'Pagas en efectivo o transferencia' : 'Pagas en efectivo'}</p>${e.abierto ? '' : '<div class="aviso rojo">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}${prods || '<p style="color:#888">Este negocio aún no tiene productos.</p>'}</div></div>`;
+  const tarjeta = p => {
+    const bloqueado = !e.abierto || p.agotado;
+    const boton = p.agotado ? '<span class="t-agotado">Agotado</span>'
+      : `<button class="t-mas ${p.img ? '' : 'sola'}" ${bloqueado ? 'disabled' : ''} onclick="agregar(${p.id})" aria-label="Agregar ${esc(p.nombre)}">${p.img ? '+' : '+ Agregar'}</button>`;
+    return `<div class="t-prod ${p.agotado ? 'agotado' : ''}" id="prod-${p.id}">
+      <div class="t-txt"><div class="t-nom">${esc(p.nombre)}</div>${p.descripcion ? `<div class="t-desc">${esc(p.descripcion)}</div>` : ''}
+        <div class="t-precio">${money(p.precio)}${(p.adicionales || []).length ? '<span class="personalizable">➕ Con adicionales</span>' : ''}</div></div>
+      <div class="t-foto ${p.img ? '' : 'sin'}">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.nombre)}" loading="lazy">` : ''}${boton}</div></div>`;
+  };
+  const secciones = grupos.map((g, i) => `<section class="t-seccion" id="sec-${i}">${conTitulos ? `<h3 class="t-sec">${esc(g.seccion || 'Otros')}</h3>` : ''}<div class="t-grid">${g.items.map(tarjeta).join('')}</div></section>`).join('');
+  const nav = grupos.length > 1 ? `<nav class="t-nav" aria-label="Secciones del menú">${grupos.map((g, i) => `<button onclick="irSeccion(${i}, this)" class="${i ? '' : 'act'}">${esc(g.seccion || 'Otros')}</button>`).join('')}</nav>` : '';
+  const pagos = n.qr ? 'Efectivo o transferencia' : 'Pago en efectivo';
+  document.getElementById('contenedorDetalle').innerHTML = `<div class="tienda">
+    <div class="t-portada">${portada(n)}
+      <button class="t-circulo izq" onclick="volver()" aria-label="Volver a los negocios"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+      ${n.enlace ? `<button class="t-circulo der" onclick="compartirNegocio('${esc(n.id)}')" aria-label="Compartir este negocio"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>` : ''}
+    </div>
+    <div class="t-info"><h2>${esc(n.nombre)}</h2>${lineaEstado(n)}
+      <div class="t-chips"><span>🛵 ${esc(textoDomicilio(n))}</span>${n.recoger ? '<span>🏪 Recoger en el local</span>' : ''}<span>💵 ${pagos}</span></div>
+      ${e.abierto ? '' : '<div class="aviso rojo" style="margin-top:10px">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}</div>
+    ${nav}
+    <div class="t-menu">${secciones || '<p style="color:#888;padding:20px 0">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
+  document.documentElement.style.setProperty('--alto-header', document.querySelector('#vistaCliente header').offsetHeight + 'px');
   if (productoId) setTimeout(() => {
     const el = document.getElementById('prod-' + productoId); if (!el) return;
     el.scrollIntoView({behavior: 'smooth', block: 'center'}); el.classList.add('resaltado');
     setTimeout(() => el.classList.remove('resaltado'), 2500);
   }, 150);
+}
+function irSeccion(i, b) {
+  const el = document.getElementById('sec-' + i); if (!el) return;
+  const alto = document.querySelector('#vistaCliente header').offsetHeight + (document.querySelector('.t-nav') || {offsetHeight: 0}).offsetHeight + 8;
+  window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - alto, behavior: 'smooth'});
+  document.querySelectorAll('.t-nav button').forEach(x => x.classList.toggle('act', x === b));
+  b.scrollIntoView({block: 'nearest', inline: 'center', behavior: 'smooth'});
 }
 function volver() {
   if (history.state && history.state.n) { history.back(); return; }   // vuelve con el historial; popstate cierra el detalle
@@ -992,7 +1084,7 @@ function volver() {
 function cerrarDetalle() {
   if (location.pathname !== '/') history.replaceState(null, '', '/');
   document.title = TITULO_BASE;
-  document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; negocioActual = null; renderNegocios(); }
+  document.getElementById('listaNegocios').style.display = 'grid'; document.getElementById('contenedorDetalle').innerHTML = ''; document.getElementById('btnVolver').style.display = 'none'; document.getElementById('vistaCliente').classList.remove('en-tienda'); negocioActual = null; renderNegocios(); }
 function filtrar() {
   textoBusqueda = document.getElementById('buscador').value.trim();
   document.getElementById('btnLimpiar').style.display = textoBusqueda ? 'block' : 'none';
@@ -1057,6 +1149,9 @@ function actualizarCarrito() {
   const items = Object.values(carrito), n = negocioCarritoId ? buscarNegocio(negocioCarritoId) : null;
   const unidades = items.reduce((s, i) => s + i.cant, 0);
   document.getElementById('cuentaCarrito').textContent = unidades;
+  document.getElementById('totalFlotante').textContent = items.length ? money(subtotalCarrito()) : '';
+  document.getElementById('btnCarrito').classList.toggle('hidden', !items.length);
+  document.body.classList.toggle('con-carrito', !!items.length);
   document.getElementById('lista').innerHTML = items.length
     ? items.map(i => {
         const p = n && n.productos.find(x => x.id === i.id);
@@ -1175,29 +1270,45 @@ async function pedir() {
   }
   actualizarCarrito();
   if (!(await verificarUbicacion())) return;
-  comprobanteBlob = null;
-  const c = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
-  const dom = calcularDomicilio(n, ubicacion.lat, ubicacion.lng);
+  comprobanteBlob = null; tipoEntrega = n.recoger && tipoEntrega === 'recoger' ? 'recoger' : 'domicilio';
+  pintarCheckout(n);
+}
+let tipoEntrega = 'domicilio';
+function cambiarEntrega(t) {
+  const n = buscarNegocio(negocioCarritoId); if (!n || t === tipoEntrega) return;
+  const v = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+  const guardado = {nombre: v('cNombre'), tel: v('cTel'), notas: v('cNotas'), dir: v('cDir')};
+  tipoEntrega = t; pintarCheckout(n, guardado);
+}
+function pintarCheckout(n, previo) {
+  const c = Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), previo && {nombre: previo.nombre, tel: previo.tel}, previo && previo.dir ? {dir: previo.dir} : {});
+  const recoge = tipoEntrega === 'recoger', efectivoOk = !recoge || n.recoger_efectivo !== false;
+  const dom = recoge ? {valor: 0, km: null} : calcularDomicilio(n, ubicacion.lat, ubicacion.lng);
   const sub = subtotalCarrito(), total = sub + dom.valor;
+  const mapa = n.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${n.lat},${n.lng}` : '';
   document.getElementById('checkoutCuerpo').innerHTML = `
     <h2>Confirma tu pedido</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
+    ${n.recoger ? `<label><b>¿Cómo lo quieres?</b></label><div class="metodos">
+      <button type="button" class="metodo ${recoge ? '' : 'on'}" onclick="cambiarEntrega('domicilio')">🛵 Domicilio<small>${esc(textoDomicilio(n))}</small></button>
+      <button type="button" class="metodo ${recoge ? 'on' : ''}" onclick="cambiarEntrega('recoger')">🏪 Recoger en el local<small>Sin costo de domicilio</small></button></div>` : ''}
+    ${recoge ? `<div class="aviso verde" style="font-size:13px">📍 Recoges en <b>${esc(n.nombre)}</b>${n.direccion ? ': ' + esc(n.direccion) : ''}${mapa ? ` · <a href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}<br>Te avisamos cuando esté listo.</div>` : ''}
     <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${nomItem(i)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
-      <div class="l" style="color:#555"><span>Domicilio${kmTexto(dom.km)}</span><span>${money(dom.valor)}</span></div>
+      ${recoge ? '<div class="l" style="color:#555"><span>Recoges en el local</span><span>$0</span></div>' : `<div class="l" style="color:#555"><span>Domicilio${kmTexto(dom.km)}</span><span>${money(dom.valor)}</span></div>`}
       <div class="l t"><span>Total a pagar</span><span>${money(total)}</span></div></div>
     <label>Tu nombre</label><input id="cNombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej: Carlos Pérez">
     <label>Tu celular</label><input id="cTel" inputmode="tel" maxlength="20" value="${esc(c.tel || '')}" placeholder="Ej: 3001234567">
-    <label>Dirección o barrio para el domicilio</label><input id="cDir" maxlength="160" value="${esc(c.dir || '')}" placeholder="Ej: Calle 5 #4-3, barrio Centro">
-    <label>Notas (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="Ej: sin cebolla, tocar el timbre"></textarea>
+    ${recoge ? '' : `<label>Dirección o barrio para el domicilio</label><input id="cDir" maxlength="160" value="${esc(c.dir || '')}" placeholder="Ej: Calle 5 #4-3, barrio Centro">`}
+    <label>Notas (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="${recoge ? 'Ej: sin cebolla, paso en 20 minutos' : 'Ej: sin cebolla, tocar el timbre'}">${esc(previo ? previo.notas : '')}</textarea>
     <label><b>¿Cómo vas a pagar?</b></label>
     <div class="metodos">
-      <button type="button" class="metodo" data-m="efectivo" onclick="elegirMetodo('efectivo')">💵 Efectivo<small>Pagas al recibir</small></button>
+      <button type="button" class="metodo" data-m="efectivo" ${efectivoOk ? '' : 'disabled'} onclick="elegirMetodo('efectivo')">💵 Efectivo<small>${efectivoOk ? (recoge ? 'Pagas al recoger' : 'Pagas al recibir') : 'Para recoger se paga por transferencia'}</small></button>
       <button type="button" class="metodo" data-m="transferencia" ${n.qr ? '' : 'disabled'} onclick="elegirMetodo('transferencia')">📲 Transferencia<small>${n.qr ? 'Nequi, Bancolombia, Bre-B' : 'Este negocio no la tiene'}</small></button>
     </div>
     <div id="bloqueEfectivo" class="hidden">
       <label>¿Con cuánto vas a pagar? (opcional, para que te lleven el vuelto)</label>
       <input id="cPagaCon" type="number" inputmode="numeric" placeholder="Ej: 50000" oninput="calcularVuelto()">
       <div id="vuelto" style="font-size:13px;color:#065F46;font-weight:600"></div>
-      <div class="aviso verde" style="font-size:12px">Pagas <b>${money(total)}</b> en efectivo cuando te llegue el pedido. El negocio te confirmará aquí cuando lo acepte.</div>
+      <div class="aviso verde" style="font-size:12px">Pagas <b>${money(total)}</b> en efectivo ${recoge ? 'cuando recojas el pedido' : 'cuando te llegue el pedido'}. El negocio te confirmará aquí cuando lo acepte.</div>
     </div>
     ${n.qr ? `<div id="bloqueTransferencia" class="hidden"><div class="qr-caja"><b>1. Paga con este QR</b><div class="valor">${money(total)}</div>
         <img src="${esc(n.qr)}" alt="Código QR de pago de ${esc(n.nombre)}"><div style="margin-top:8px"><a href="${esc(n.qr)}" download="qr-${esc(n.nombre)}.jpg" style="font-size:13px;color:#065F46">Descargar el QR</a></div>
@@ -1213,7 +1324,8 @@ async function pedir() {
   metodoPago = null; totalCheckout = total;
   abrirOverlay('ovCheckout');
   document.querySelector('#ovCheckout').scrollTop = 0;
-  if (!n.qr) elegirMetodo('efectivo');
+  if (!n.qr && efectivoOk) elegirMetodo('efectivo');
+  if (n.qr && !efectivoOk) elegirMetodo('transferencia');
 }
 const TEXTO_BOTON = {efectivo: 'Hacer pedido · pago en efectivo', transferencia: 'Enviar comprobante y hacer pedido'};
 function elegirMetodo(m) {
@@ -1243,7 +1355,7 @@ async function elegirComprobante(input) {
 async function enviarPedido(negocioId, total) {
   if (pidiendo) return;
   const v = id => document.getElementById(id).value.trim();
-  const nombre = v('cNombre'), tel = v('cTel'), dir = v('cDir');
+  const nombre = v('cNombre'), tel = v('cTel'), dir = tipoEntrega === 'recoger' ? 'Recoge en el local' : v('cDir');
   if (nombre.length < 2) return mostrar('checkoutMsg', 'Escribe tu nombre');
   if (tel.replace(/\D/g, '').length < 7) return mostrar('checkoutMsg', 'Escribe tu número de celular');
   if (dir.length < 5) return mostrar('checkoutMsg', 'Escribe tu dirección o barrio');
@@ -1258,7 +1370,7 @@ async function enviarPedido(negocioId, total) {
     const f = new FormData();
     f.append('negocio_id', negocioId);
     f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant, adicionales: i.adicionales || []}))));
-    f.append('nombre', nombre); f.append('telefono', tel); f.append('direccion', dir); f.append('notas', v('cNotas'));
+    f.append('nombre', nombre); f.append('telefono', tel); f.append('direccion', dir); f.append('notas', v('cNotas')); f.append('tipo', tipoEntrega);
     f.append('total_esperado', total);
     if (!ubicacion) throw new Error('Necesitamos tu ubicación. Cierra esta ventana y vuelve a tocar "Hacer pedido".');
     f.append('lat', ubicacion.lat); f.append('lng', ubicacion.lng); f.append('precision', ubicacion.precision);
@@ -1266,7 +1378,7 @@ async function enviarPedido(negocioId, total) {
     if (metodoPago === 'efectivo') f.append('paga_con', pagaCon);
     else f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
     const r = await api('/pedidos', {method: 'POST', form: f});
-    localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir})); localStorage.setItem('pide_acepto', '1');
+    localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir: tipoEntrega === 'recoger' ? (JSON.parse(localStorage.getItem('pide_cliente') || '{}').dir || '') : dir})); localStorage.setItem('pide_acepto', '1');
     guardarCodigo(r.codigo);
     vaciar(); cerrarOverlay('ovCheckout');
     abrirSeguimiento(r.codigo, true);
@@ -1293,12 +1405,16 @@ const horaLlegada = o => o.eta_min && o.en_camino_at ? new Date(new Date(o.en_ca
 function lineaTiempo(p) {
   if (p.estado === 'rechazado') return '';
   const n = {pendiente: 0, por_verificar: 0, confirmado: 1, en_camino: 2, entregado: 3}[p.estado] ?? 0;
-  const pasos = [['🧾', 'Recibido'], ['👨‍🍳', p.metodo_pago === 'efectivo' ? 'Aceptado' : 'Pago ok'], ['🛵', 'En camino'], ['📦', 'Entregado']];
+  const pasos = [['🧾', 'Recibido'], ['👨‍🍳', p.metodo_pago === 'efectivo' ? 'Aceptado' : 'Pago ok'], p.tipo === 'recoger' ? ['🏪', 'Listo'] : ['🛵', 'En camino'], ['📦', p.tipo === 'recoger' ? 'Recogido' : 'Entregado']];
   return `<div class="pasos-ped"><div class="barra-ok" style="width:${n * 25.3}%"></div>${pasos.map(([i, t], k) =>
     `<div class="paso ${k <= n ? 'hecho' : ''} ${k === n && n < 3 ? 'actual' : ''}"><div class="bola">${k < n ? '✓' : i}</div>${t}</div>`).join('')}</div>`;
 }
 const esNuevo = o => o.estado === 'pendiente' || o.estado === 'por_verificar';
-const infoPedido = o => (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
+const INFO_RECOGER = {
+  en_camino: {txt: 'Listo para recoger 🏪', det: '¡Tu pedido está listo! Pasa a recogerlo al local.'},
+  entregado: {txt: 'Recogido', det: 'Recogiste tu pedido. ¡Buen provecho!'}
+};
+const infoPedido = o => (o.tipo === 'recoger' && INFO_RECOGER[o.estado]) || (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
 const lineaPago = o => o.metodo_pago === 'efectivo'
   ? `<span class="chip-pago efectivo">💵 Efectivo</span>${o.paga_con ? ` <span style="font-size:13px">paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}</span>` : ''}`
   : '<span class="chip-pago transferencia">📲 Transferencia</span>';
@@ -1324,7 +1440,7 @@ async function consultarPedido(silencioso) {
     codigoActual = codigo; guardarCodigo(codigo);
     const info = infoPedido(p), efectivo = p.metodo_pago === 'efectivo';
     const cli = JSON.parse(localStorage.getItem('pide_cliente') || '{}');
-    const aviso = encodeURIComponent(`Hola ${p.negocio}, soy ${cli.nombre || 'un cliente'}. Hice el pedido ${p.codigo} por ${money(p.total)} ${efectivo ? 'y voy a pagar en efectivo al recibirlo.' : 'y ya envié el comprobante de pago.'}`);
+    const aviso = encodeURIComponent(`Hola ${p.negocio}, soy ${cli.nombre || 'un cliente'}. Hice el pedido ${p.codigo} por ${money(p.total)} ${p.tipo === 'recoger' ? 'para recoger en el local ' : ''}${efectivo ? (p.tipo === 'recoger' ? 'y voy a pagar en efectivo al recogerlo.' : 'y voy a pagar en efectivo al recibirlo.') : 'y ya envié el comprobante de pago.'}`);
     const el = document.getElementById('segResultado');
     if (silencioso && el.dataset.estado === p.estado && el.dataset.codigo === codigo) return;
     if (silencioso && el.dataset.codigo === codigo && el.dataset.estado) { try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} campanita(); }
@@ -1333,10 +1449,11 @@ async function consultarPedido(silencioso) {
     el.innerHTML = `<div class="pedido"><div class="cab"><b>${esc(p.negocio)}</b><span class="pill-estado pe-${esc(p.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
       ${lineaTiempo(p)}
-      ${p.estado === 'en_camino' && llega ? `<div class="eta">🛵 Llega aproximadamente a las <b>${esc(llega)}</b></div>` : ''}
+      ${p.estado === 'en_camino' && llega && p.tipo !== 'recoger' ? `<div class="eta">🛵 Llega aproximadamente a las <b>${esc(llega)}</b></div>` : ''}
+      ${p.tipo === 'recoger' && p.local ? `<div class="aviso verde" style="font-size:13px">🏪 <b>Recoges en el local</b>${p.local.direccion ? ': ' + esc(p.local.direccion) : ''}${p.local.lat != null ? ` · <a href="https://www.google.com/maps/dir/?api=1&destination=${p.local.lat},${p.local.lng}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</div>` : ''}
       ${activo ? '<div id="avisosCliente"></div>' : ''}
       <div class="lin">${lineaPago(p)}</div>
-      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
+      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>${p.tipo === 'recoger' ? 'Recoge en el local' : 'Domicilio' + kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
       <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
       ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
       <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
@@ -1921,6 +2038,8 @@ async function renderNegocioPanel(cargarForm) {
     document.getElementById('hSiempre').checked = h.siempre;
     document.getElementById('hAbre').value = h.abre; document.getElementById('hCierra').value = h.cierra; document.getElementById('hDomicilio').value = n.domicilio; document.getElementById('hDomFijo').value = n.domicilio; document.getElementById('hPorKm').value = n.por_km || '';
     modoDomicilio(n.por_km > 0 ? 'distancia' : 'fijo');
+    document.getElementById('rcActivo').checked = !!n.recoger; document.getElementById('rcEfectivo').checked = n.recoger_efectivo !== false;
+    document.getElementById('rcDireccion').value = n.direccion || ''; document.getElementById('rcOpciones').classList.toggle('hidden', !n.recoger);
     document.getElementById('hDias').innerHTML = ORDEN_CHIPS.map(c => `<button type="button" data-d="${c.d}" class="${h.dias.includes(c.d) ? 'on' : ''}" aria-label="${NOMBRES_DIA[c.d]}" onclick="this.classList.toggle('on')">${c.t}</button>`).join('');
     alternarSiempre();
   }
@@ -1966,6 +2085,15 @@ async function guardarDomicilio() {
     await renderNegocioPanel(false);
     mostrar('domMsg', modoDom === 'distancia' && datosNegocio.lat == null ? 'Guardado. Falta guardar la ubicación del negocio: mientras tanto se cobra el valor base.' : 'Domicilio guardado', 'ok');
   } catch (e) { mostrar('domMsg', e.message); }
+}
+async function guardarRecoger() {
+  const activo = document.getElementById('rcActivo').checked, dir = document.getElementById('rcDireccion').value.trim();
+  if (activo && dir.length < 4) return mostrar('rcMsg', 'Escribe la dirección del local para que los clientes sepan dónde recoger');
+  try {
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: {recoger: activo, recoger_efectivo: document.getElementById('rcEfectivo').checked, direccion: dir}});
+    await renderNegocioPanel(false);
+    mostrar('rcMsg', activo ? 'Listo: tus clientes ya pueden elegir recoger en el local' : 'Recogida en el local desactivada', 'ok');
+  } catch (e) { mostrar('rcMsg', e.message); }
 }
 async function guardarUbicacionNegocio() {
   if (!navigator.geolocation) return mostrar('ubicMsg', 'Tu navegador no permite usar la ubicación');
@@ -2051,7 +2179,7 @@ async function cargarContabilidad() {
     cuerpo.innerHTML = `
       <div class="conta-total"><div class="et">Total ingresado · ${periodoConta === 'todo' ? 'desde el inicio' : esc(titulo)}</div>
         <div class="v">${money(g.total)}</div>
-        <div class="sub"><span>${plural(g.pedidos, 'pedido', 'pedidos')}</span><span>Productos ${money(g.productos)}</span><span>Domicilios ${money(g.domicilios)}</span></div></div>
+        <div class="sub"><span>${plural(g.pedidos, 'pedido', 'pedidos')}</span><span>Productos ${money(g.productos)}</span><span>Domicilios ${money(g.domicilios)}</span>${g.recogidos ? `<span>🏪 ${plural(g.recogidos, 'recogido', 'recogidos')} en el local</span>` : ''}</div></div>
       <div class="conta-dos">
         <div class="conta-caja ef"><div class="et">💵 Efectivo</div><div class="v">${money(c.efectivo.total)}</div><small>${plural(c.efectivo.pedidos, 'pedido', 'pedidos')} · ${g.total ? pe : 0}%</small></div>
         <div class="conta-caja tr"><div class="et">📲 Transferencias</div><div class="v">${money(c.transferencia.total)}</div><small>${plural(c.transferencia.pedidos, 'pedido', 'pedidos')} · ${g.total ? 100 - pe : 0}%</small></div>
@@ -2101,15 +2229,15 @@ function htmlComanda(o, modo, papel) {
     <div class="c g">COMANDA</div><div class="c">${esc(d.negocio)}</div>
     <div class="lin"></div><div class="c m">Pedido ${esc(o.codigo)}</div><div class="c">${esc(fechaHora(o.creado))}</div>
     <div class="lin"></div>${items}${nota}
-    <div class="lin"></div><div>Para: <b>${esc(o.cliente_nombre)}</b></div><div><b>DOMICILIO</b>${d.llega ? ' · llega ~' + esc(d.llega) : ''}</div></div>`;
+    <div class="lin"></div><div>Para: <b>${esc(o.cliente_nombre)}</b></div><div><b>${o.tipo === 'recoger' ? 'RECOGE EN EL LOCAL' : 'DOMICILIO'}</b>${d.llega && o.tipo !== 'recoger' ? ' · llega ~' + esc(d.llega) : ''}</div></div>`;
   return `<div class="ticket p${papel}">
     <div class="c m">${esc(d.negocio)}</div><div class="c">Pedido ${esc(o.codigo)} · ${esc(fechaHora(o.creado))}</div>
     <div class="lin"></div>
-    <div><b>Cliente:</b> ${esc(o.cliente_nombre)}</div><div><b>Cel:</b> ${esc(o.cliente_tel)}</div><div><b>Dir:</b> ${esc(o.cliente_dir)}</div>
+    <div><b>Cliente:</b> ${esc(o.cliente_nombre)}</div><div><b>Cel:</b> ${esc(o.cliente_tel)}</div><div><b>${o.tipo === 'recoger' ? 'RECOGE EN EL LOCAL' : 'Dir: ' + esc(o.cliente_dir)}</b></div>
     <div class="lin"></div>${items}${nota}
     <div class="lin"></div>
     <div class="fila-t"><span>Productos</span><span>${money(d.productos)}</span></div>
-    <div class="fila-t"><span>Domicilio${o.distancia_km != null ? ' (' + String(o.distancia_km).replace('.', ',') + ' km)' : ''}</span><span>${money(o.domicilio)}</span></div>
+    ${o.tipo === 'recoger' ? '' : `<div class="fila-t"><span>Domicilio${o.distancia_km != null ? ' (' + String(o.distancia_km).replace('.', ',') + ' km)' : ''}</span><span>${money(o.domicilio)}</span></div>`}
     <div class="fila-t m"><span>TOTAL</span><span>${money(o.total)}</span></div>
     <div class="lin"></div><div><b>Pago:</b> ${esc(d.pago)}</div>${d.llega ? `<div><b>Llega:</b> ~${esc(d.llega)}</div>` : ''}
     <div class="lin"></div><div class="c">¡Gracias por pedir en PideYa!</div></div>`;
@@ -2120,15 +2248,15 @@ function textoComanda(o, modo) {
     L.push('*COMANDA · ' + d.negocio + '*', 'Pedido *' + o.codigo + '* · ' + fechaHora(o.creado), '');
     o.items.forEach(i => { L.push('*' + i.cantidad + ' x ' + i.nombre + '*'); if (adicTexto(i)) L.push('   + ' + adicTexto(i)); });
     if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
-    L.push('', 'Para: ' + o.cliente_nombre);
+    L.push('', 'Para: ' + o.cliente_nombre + (o.tipo === 'recoger' ? ' · *RECOGE EN EL LOCAL*' : ''));
   } else {
     L.push('*' + d.negocio + '* · Pedido *' + o.codigo + '*', fechaHora(o.creado), '',
-      '👤 ' + o.cliente_nombre, '📞 ' + o.cliente_tel, '📍 ' + o.cliente_dir);
-    if (o.lat != null) L.push('🗺️ https://www.google.com/maps?q=' + o.lat + ',' + o.lng);
+      '👤 ' + o.cliente_nombre, '📞 ' + o.cliente_tel, o.tipo === 'recoger' ? '🏪 *RECOGE EN EL LOCAL*' : '📍 ' + o.cliente_dir);
+    if (o.lat != null && o.tipo !== 'recoger') L.push('🗺️ https://www.google.com/maps?q=' + o.lat + ',' + o.lng);
     L.push('');
     o.items.forEach(i => L.push(i.cantidad + ' x ' + nomItemTxt(i) + ' — ' + money(i.precio * i.cantidad)));
     if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
-    L.push('', 'Productos: ' + money(d.productos), 'Domicilio: ' + money(o.domicilio), '*TOTAL: ' + money(o.total) + '*', 'Pago: ' + d.pago);
+    L.push('', 'Productos: ' + money(d.productos), o.tipo === 'recoger' ? 'Recoge en el local' : 'Domicilio: ' + money(o.domicilio), '*TOTAL: ' + money(o.total) + '*', 'Pago: ' + d.pago);
     if (d.llega) L.push('Llega: ~' + d.llega);
   }
   return L.join('\n');
@@ -2171,7 +2299,7 @@ function renderPedidos(pedidos, primera) {
   document.getElementById('badgePedidos').innerHTML = pend.length ? `<span class="badge-n">${pend.length}</span>` : '';
   document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando tu respuesta.</b> En los de transferencia revisa tu app del banco y compara el valor.</div>` : '';
   const orden = [...pedidos].sort((a, b) => ORDEN_ESTADO[a.estado] - ORDEN_ESTADO[b.estado] || b.id - a.id);
-  const ETAPAS = [['🔔 Por atender', ['pendiente', 'por_verificar']], ['🔥 En preparación y en camino', ['confirmado', 'en_camino']], ['✅ Terminados', ['entregado', 'rechazado']]];
+  const ETAPAS = [['🔔 Por atender', ['pendiente', 'por_verificar']], ['🔥 En preparación, en camino o listos', ['confirmado', 'en_camino']], ['✅ Terminados', ['entregado', 'rechazado']]];
   const etapaDe = e => ETAPAS.findIndex(x => x[1].includes(e));
   let etapaActual = -1;
   document.getElementById('listaPedidos').innerHTML = orden.length ? orden.map(o => {
@@ -2183,10 +2311,10 @@ function renderPedidos(pedidos, primera) {
     return cab + `<div class="pedido ${esNuevo(o) ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">${fechaCorta(o.creado)}</div>
       <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
-      <div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>
+      ${o.tipo === 'recoger' ? '<div class="lin"><span class="chip-recoger">🏪 RECOGE EN EL LOCAL</span></div>' : `<div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>`}
       <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
-      ${o.estado === 'en_camino' ? `<div class="lin" style="color:#5B21B6;font-weight:600">🛵 En camino${horaLlegada(o) ? ' · llega ~' + esc(horaLlegada(o)) : ''}</div>` : ''}
-      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div></div>
+      ${o.estado === 'en_camino' ? (o.tipo === 'recoger' ? '<div class="lin" style="color:#5B21B6;font-weight:600">🏪 Listo: esperando que el cliente lo recoja</div>' : `<div class="lin" style="color:#5B21B6;font-weight:600">🛵 En camino${horaLlegada(o) ? ' · llega ~' + esc(horaLlegada(o)) : ''}</div>`) : ''}
+      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}${o.tipo === 'recoger' ? '' : `<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div>`}</div>
       <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
       ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
@@ -2195,8 +2323,8 @@ function renderPedidos(pedidos, primera) {
         <a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>
         ${o.estado === 'por_verificar' ? `<button class="add" onclick="confirmarPago(${o.id}, ${o.total})">✓ Confirmar pago</button><button class="btn-rojo" onclick="rechazarPago(${o.id})">✕ Rechazar</button>` : ''}
         ${o.estado === 'pendiente' ? `<button class="add" onclick="aceptarPedido(${o.id})">✓ Aceptar pedido</button><button class="btn-rojo" onclick="rechazarPedido(${o.id})">✕ Rechazar</button>` : ''}
-        ${o.estado === 'confirmado' ? `<button class="add" style="background:#5B21B6" onclick="marcarEnCamino(${o.id})">🛵 En camino</button><button class="add" onclick="marcarEntregado(${o.id})">📦 Entregado</button>` : ''}
-        ${o.estado === 'en_camino' ? `<button class="add" onclick="marcarEntregado(${o.id})">📦 Marcar entregado</button>` : ''}
+        ${o.estado === 'confirmado' ? (o.tipo === 'recoger' ? `<button class="add" style="background:#5B21B6" onclick="marcarListo(${o.id})">🏪 Listo para recoger</button><button class="add" onclick="marcarEntregado(${o.id}, true)">📦 Ya lo recogió</button>` : `<button class="add" style="background:#5B21B6" onclick="marcarEnCamino(${o.id})">🛵 En camino</button><button class="add" onclick="marcarEntregado(${o.id})">📦 Entregado</button>`) : ''}
+        ${o.estado === 'en_camino' ? `<button class="add" onclick="marcarEntregado(${o.id}, ${o.tipo === 'recoger'})">📦 ${o.tipo === 'recoger' ? 'Ya lo recogió' : 'Marcar entregado'}</button>` : ''}
       </div></div>`;
   }).join('') : '<p style="color:#888">Todavía no hay pedidos. Cuando un cliente pague, aparecerá aquí.</p>';
 }
@@ -2235,7 +2363,8 @@ async function confirmarEnCamino(min) {
   catch (e) { alert(e.message); }
   pedidoEnCamino = null; await actualizarPedidos();
 }
-function marcarEntregado(id) { if (confirm('¿Marcar este pedido como entregado?')) cambiarEstadoPedido(id, 'entregado'); }
+function marcarEntregado(id, recoge) { if (confirm(recoge ? '¿El cliente ya recogió este pedido?' : '¿Marcar este pedido como entregado?')) cambiarEstadoPedido(id, 'entregado'); }
+function marcarListo(id) { if (confirm('¿El pedido ya está listo? Le avisamos al cliente que pase a recogerlo.')) cambiarEstadoPedido(id, 'en_camino'); }
 
 // negocio: productos
 function renderProductos(n) {

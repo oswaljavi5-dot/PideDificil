@@ -88,7 +88,11 @@ async function iniciarDB() {
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS terminos_at TIMESTAMPTZ;
            CREATE TABLE IF NOT EXISTS categorias (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0);`);
   await q(`CREATE TABLE IF NOT EXISTS categorias_producto (id SERIAL PRIMARY KEY, nombre TEXT NOT NULL UNIQUE, orden INT NOT NULL DEFAULT 0)`);
-  await q(`ALTER TABLE productos ADD COLUMN IF NOT EXISTS adicionales JSONB NOT NULL DEFAULT '[]'`);
+  await q(`ALTER TABLE productos ADD COLUMN IF NOT EXISTS adicionales JSONB NOT NULL DEFAULT '[]';
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS recoger BOOLEAN NOT NULL DEFAULT false;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS recoger_efectivo BOOLEAN NOT NULL DEFAULT true;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS direccion TEXT NOT NULL DEFAULT '';
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'domicilio';`);
   await q(`CREATE TABLE IF NOT EXISTS pueblos (
              id SERIAL PRIMARY KEY, nombre TEXT NOT NULL, departamento TEXT NOT NULL DEFAULT '',
              lat DOUBLE PRECISION NOT NULL, lng DOUBLE PRECISION NOT NULL, radio_km REAL NOT NULL DEFAULT 5,
@@ -390,6 +394,7 @@ app.get('/api/negocios', h(async (req, res) => {
   res.json(ns.rows.map(n => ({
     id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio, pueblo_id: n.pueblo_id,
     por_km: n.lat != null ? n.por_km : 0, lat: n.lat, lng: n.lng, enlace: n.enlace,
+    recoger: n.recoger, recoger_efectivo: n.recoger_efectivo, direccion: n.direccion,
     horario: n.horario, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: ps.rows.filter(p => p.negocio_id === n.id).map(productoPublico)
   })));
@@ -453,7 +458,9 @@ app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
 app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   limitar('pedido:' + req.ip, 60, 60 * 60e3);
   const negocioId = entero(req.body.negocio_id);
-  const nombre = texto(req.body.nombre, 60), tel = texto(req.body.telefono, 20), dir = texto(req.body.direccion, 160), notas = texto(req.body.notas, 200);
+  const tipo = req.body.tipo === 'recoger' ? 'recoger' : 'domicilio';
+  const nombre = texto(req.body.nombre, 60), tel = texto(req.body.telefono, 20), notas = texto(req.body.notas, 200);
+  const dir = tipo === 'recoger' ? 'Recoge en el local' : texto(req.body.direccion, 160);
   if (nombre.length < 2) err('Escribe tu nombre');
   if (tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
   if (dir.length < 5) err('Escribe tu dirección o barrio');
@@ -474,6 +481,8 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   const dist = distanciaKm(lat, lng, pueblo.lat, pueblo.lng);
   if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > pueblo.radio_km) err('No puedes hacer pedidos desde tu ubicación. ' + n.nombre + ' solo recibe pedidos dentro de ' + pueblo.nombre + '.', 403);
   if (metodo === 'transferencia' && !n.qr_id) err('Este negocio solo recibe pago en efectivo por ahora');
+  if (tipo === 'recoger' && !n.recoger) err(n.nombre + ' no tiene recogida en el local. Elige domicilio.');
+  if (tipo === 'recoger' && metodo === 'efectivo' && !n.recoger_efectivo) err('Para recoger en ' + n.nombre + ' debes pagar por transferencia.');
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
   const pr = await q('SELECT * FROM productos WHERE negocio_id=$1', [n.id]);
@@ -491,7 +500,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
     if (previo) previo.cantidad += cant;
     else items.push(ads.length ? { id: p.id, nombre: p.nombre, precio: unidad, base: p.precio, adicionales: ads, cantidad: cant } : { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
   }
-  const dom = calcularDomicilio(n, lat, lng);
+  const dom = tipo === 'recoger' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
   let pagaCon = null;
   if (metodo === 'efectivo' && String(req.body.paga_con || '').trim()) {
@@ -510,12 +519,12 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now())`,
-      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km]);
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km, tipo]);
     await cli.query('COMMIT');
     res.json({ codigo });
-    enviarPush(n.id, { titulo: '🛵 ¡Pedido nuevo!', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
+    enviarPush(n.id, { titulo: tipo === 'recoger' ? '🏪 ¡Pedido nuevo para recoger!' : '🛵 ¡Pedido nuevo!', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
 }));
@@ -523,12 +532,13 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
 app.get('/api/pedidos/:codigo', h(async (req, res) => {
   limitar('seguir:' + req.ip, 3000, 60 * 60e3);
   const codigo = texto(req.params.codigo, 10).toUpperCase();
-  const r = await q(`SELECT p.*, n.nombre AS negocio, n.whatsapp FROM pedidos p JOIN negocios n ON n.id=p.negocio_id WHERE p.codigo=$1`, [codigo]);
+  const r = await q(`SELECT p.*, n.nombre AS negocio, n.whatsapp, n.direccion AS negocio_dir, n.lat AS negocio_lat, n.lng AS negocio_lng FROM pedidos p JOIN negocios n ON n.id=p.negocio_id WHERE p.codigo=$1`, [codigo]);
   const p = r.rows[0];
   if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
     items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad, adicionales: i.adicionales || [] })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con,
-    eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado });
+    eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado, tipo: p.tipo,
+    local: p.tipo === 'recoger' ? { direccion: p.negocio_dir, lat: p.negocio_lat, lng: p.negocio_lng } : null });
 }));
 // El cliente pide que le avisemos los cambios de su pedido
 app.post('/api/pedidos/:codigo/push', h(async (req, res) => {
@@ -823,18 +833,23 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria, enlace: n.enlace, estado: n.estado,
     pueblo: n.pueblo_id ? puebloPublico((await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0]) : null,
     horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, por_km: n.por_km, lat: n.lat, lng: n.lng, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
+    recoger: n.recoger, recoger_efectivo: n.recoger_efectivo, direccion: n.direccion,
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at }))
   });
 }));
 
 app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
   const b = req.body || {};
-  const r = await q('SELECT horario, domicilio, por_km, lat, lng FROM negocios WHERE id=$1', [req.negocioId]);
+  const r = await q('SELECT horario, domicilio, por_km, lat, lng, recoger, recoger_efectivo, direccion FROM negocios WHERE id=$1', [req.negocioId]);
   const hor = Object.assign({}, HORARIO_DEFECTO, r.rows[0].horario);
-  let { domicilio, por_km: porKm, lat, lng } = r.rows[0];
+  let { domicilio, por_km: porKm, lat, lng, recoger, recoger_efectivo: recogerEf, direccion } = r.rows[0];
+  if ('recoger' in b) recoger = !!b.recoger;
+  if ('recoger_efectivo' in b) recogerEf = !!b.recoger_efectivo;
+  if (b.direccion !== undefined) direccion = texto(b.direccion, 120);
+  if (recoger && direccion.length < 4) err('Escribe la dirección del local para que los clientes sepan dónde recoger');
   const hora = /^([01]\d|2[0-3]):[0-5]\d$/;
   if ('pausado' in b) hor.pausado = !!b.pausado;
   if ('siempre' in b) hor.siempre = !!b.siempre;
@@ -865,7 +880,8 @@ app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
       lat = la; lng = lo;
     }
   }
-  await q('UPDATE negocios SET horario=$1, domicilio=$2, por_km=$3, lat=$4, lng=$5 WHERE id=$6', [JSON.stringify(hor), domicilio, porKm, lat, lng, req.negocioId]);
+  await q('UPDATE negocios SET horario=$1, domicilio=$2, por_km=$3, lat=$4, lng=$5, recoger=$7, recoger_efectivo=$8, direccion=$9 WHERE id=$6',
+    [JSON.stringify(hor), domicilio, porKm, lat, lng, req.negocioId, recoger, recogerEf, direccion]);
   res.json({ ok: true });
 }));
 
@@ -888,7 +904,7 @@ app.get('/api/mi-negocio/pedidos/:id/comprobante', soloNegocio, h(async (req, re
 const TRANSICIONES = { pendiente: ['confirmado', 'rechazado'], por_verificar: ['confirmado', 'rechazado'], confirmado: ['en_camino', 'entregado'], en_camino: ['entregado'], rechazado: [], entregado: [] };
 app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) => {
   const nuevo = String(req.body.estado || ''), motivo = texto(req.body.motivo, 200);
-  const r = await q(`SELECT p.id, p.estado, p.codigo, p.metodo_pago, n.nombre AS negocio FROM pedidos p JOIN negocios n ON n.id=p.negocio_id
+  const r = await q(`SELECT p.id, p.estado, p.codigo, p.metodo_pago, p.tipo, n.nombre AS negocio, n.direccion FROM pedidos p JOIN negocios n ON n.id=p.negocio_id
     WHERE p.id=$1 AND p.negocio_id=$2`, [entero(req.params.id), req.negocioId]);
   const o = r.rows[0];
   if (!o) err('Ese pedido no existe', 404);
@@ -905,8 +921,8 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   const AVISOS = {
     confirmado: o.metodo_pago === 'efectivo' ? ['✅ Pedido aceptado', `${o.negocio} aceptó tu pedido y lo está preparando.`]
                                              : ['✅ Pago confirmado', `${o.negocio} recibió tu pago y está preparando tu pedido.`],
-    en_camino: ['🛵 Tu pedido va en camino', eta ? `Llega en unos ${eta} minutos. ${o.metodo_pago === 'efectivo' ? 'Ten listo el efectivo.' : ''}`.trim() : 'Ya salió de ' + o.negocio + '.'],
-    entregado: ['📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideYa.'],
+    en_camino: o.tipo === 'recoger' ? ['🏪 Tu pedido está listo', `Ya puedes recogerlo en ${o.negocio}${o.direccion ? ' (' + o.direccion + ')' : ''}.${o.metodo_pago === 'efectivo' ? ' Lleva el efectivo.' : ''}`] : ['🛵 Tu pedido va en camino', eta ? `Llega en unos ${eta} minutos. ${o.metodo_pago === 'efectivo' ? 'Ten listo el efectivo.' : ''}`.trim() : 'Ya salió de ' + o.negocio + '.'],
+    entregado: [o.tipo === 'recoger' ? '📦 Pedido recogido' : '📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideYa.'],
     rechazado: [o.metodo_pago === 'efectivo' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
   };
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
@@ -993,6 +1009,7 @@ app.get('/api/mi-negocio/contabilidad', soloNegocio, h(async (req, res) => {
     q(`SELECT
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO}),0)::int AS total, COUNT(*) FILTER (WHERE ${INGRESO})::int AS pedidos,
         COALESCE(SUM(domicilio) FILTER (WHERE ${INGRESO}),0)::int AS domicilios,
+        COUNT(*) FILTER (WHERE ${INGRESO} AND tipo='recoger')::int AS recogidos,
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo'),0)::int AS ef_total,
         COUNT(*) FILTER (WHERE ${INGRESO} AND metodo_pago='efectivo')::int AS ef_pedidos,
         COALESCE(SUM(total) FILTER (WHERE ${INGRESO} AND metodo_pago='transferencia'),0)::int AS tr_total,
@@ -1013,7 +1030,7 @@ app.get('/api/mi-negocio/contabilidad', soloNegocio, h(async (req, res) => {
   ]);
   const x = r.rows[0];
   res.json({ desde, hasta,
-    general: { total: x.total, pedidos: x.pedidos, productos: x.total - x.domicilios, domicilios: x.domicilios },
+    general: { total: x.total, pedidos: x.pedidos, productos: x.total - x.domicilios, domicilios: x.domicilios, recogidos: x.recogidos },
     efectivo: { total: x.ef_total, pedidos: x.ef_pedidos },
     transferencia: { total: x.tr_total, pedidos: x.tr_pedidos },
     por_cobrar: { total: x.cobrar_total, pedidos: x.cobrar_pedidos },
