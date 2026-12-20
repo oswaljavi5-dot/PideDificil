@@ -131,10 +131,28 @@ async function iniciarDB() {
   const sinEnlace = await q('SELECT id, nombre FROM negocios WHERE enlace IS NULL ORDER BY id');
   for (const n of sinEnlace.rows) await q('UPDATE negocios SET enlace=$1 WHERE id=$2', [await enlaceLibre(n.nombre), n.id]);
   await corregirCentrosDePueblos();
+  await cargasUnicas();
   await prepararPush();
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
 
+// Productos que el admin pidió cargar una sola vez (no se repiten aunque luego se borren)
+const CARGAS = [
+  { clave: 'carga_kami_maracumango', negocio: 'Paletas Kami', nombre: 'Maracumango', precio: 2000, descripcion: 'Paleta artesanal de maracuyá y mango' },
+];
+async function cargasUnicas() {
+  for (const c of CARGAS) {
+    try {
+      if ((await q('SELECT 1 FROM ajustes_app WHERE clave=$1', [c.clave])).rowCount) continue;
+      const n = (await q('SELECT id FROM negocios WHERE nombre=$1', [c.negocio])).rows;
+      if (n.length !== 1) { console.log('Carga omitida (negocio no encontrado):', c.negocio); continue; }
+      const ya = await q('SELECT 1 FROM productos WHERE negocio_id=$1 AND lower(nombre)=lower($2)', [n[0].id, c.nombre]);
+      if (!ya.rowCount) await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion) VALUES ($1,$2,$3,$4,$5)', [n[0].id, c.nombre, c.precio, c.descripcion, '']);
+      await q('INSERT INTO ajustes_app (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO NOTHING', [c.clave, new Date().toISOString()]);
+      console.log('Producto cargado:', c.nombre, 'en', c.negocio);
+    } catch (e) { console.error('carga', c.clave, e.message); }
+  }
+}
 // Si ningún negocio de un pueblo queda dentro de su zona (centro mal ubicado), el centro pasa a ser el promedio de sus negocios
 async function corregirCentrosDePueblos() {
   const ps = await q('SELECT * FROM pueblos');
