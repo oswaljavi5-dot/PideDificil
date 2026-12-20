@@ -139,6 +139,18 @@ async function iniciarDB() {
 // Productos que el admin pidió cargar una sola vez (no se repiten aunque luego se borren)
 const CARGAS = [
   { clave: 'carga_kami_maracumango', negocio: 'Paletas Kami', productos: [{ nombre: 'Maracumango', precio: 2000, descripcion: 'Paleta artesanal de maracuyá y mango', seccion: '' }] },
+  { clave: 'carga_charlotte_menu', negocio: 'Charlotte Restaurante', productos: [
+    { nombre: 'Hamburguesa sencilla', precio: 15000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
+      descripcion: 'Pan de ajonjolí, tomate, cebolla caramelizada, lechuga crespa, carne de res (180 g), queso mozzarella y jamón.' },
+    { nombre: 'Hamburguesa Carlota', precio: 20000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
+      descripcion: 'Pan de ajonjolí, tomate, cebolla caramelizada, tocineta, carne de res (180 g), queso mozzarella, queso costeño, salchicha ranchera y chicharrón.' },
+    { nombre: 'Hamburguesa Carlota doble', precio: 25000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
+      descripcion: 'Todo el sabor de la Carlota con doble porción de carne de res (180 g c/u).' },
+    { nombre: 'Salchipapa Carlota', precio: 18000, seccion: 'Salchipapas', img: 'charlotte_salchipapa.jpg',
+      descripcion: 'Papa, carne desmechada, chicharrón, queso costeño asado, queso mozzarella, salchicha premium, maíz tierno, pollo desmechado en salsa y tocineta.' },
+    { nombre: 'Salchipapa Carlota sencilla', precio: 15000, seccion: 'Salchipapas', img: 'charlotte_salchipapa.jpg',
+      descripcion: 'Papa, lechuga, chicharrón, chorizo, salchicha y queso fundido.' },
+  ] },
   { clave: 'carga_cerodieta_menu', negocio: 'CeroDieta', productos: [{"nombre": "Salchipapa especial", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Ranchipollo", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa ranchera", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa mixta", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Choripollo", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Butipapa", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa sencilla", "precio": 13000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 2 personas", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 3 personas", "precio": 22000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 4 personas", "precio": 32000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 5 personas", "precio": 37000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 6 personas", "precio": 42000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 7 personas", "precio": 47000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 8 personas", "precio": 60000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Perro sencillo", "precio": 7000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro ranchero", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro suizo", "precio": 17000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Choriperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Butiperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Hamburguesa sencilla", "precio": 14000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa doble carne", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa carne y pollo", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Punta gorda", "precio": 28000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Pechuga", "precio": 18000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Chorizo", "precio": 8000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Picada 4 carnes", "precio": 30000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Jugo de guanábana", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de zapote", "precio": 9000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de maracuyá", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de mora", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de lulo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de níspero", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Milo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de fresa", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de tomate de árbol", "precio": 8000, "seccion": "Jugos", "descripcion": ""}] },
 ];
 async function cargasUnicas() {
@@ -147,11 +159,16 @@ async function cargasUnicas() {
       if ((await q('SELECT 1 FROM ajustes_app WHERE clave=$1', [c.clave])).rowCount) continue;
       const n = (await q('SELECT id FROM negocios WHERE nombre=$1', [c.negocio])).rows;
       if (n.length !== 1) { console.log('Carga omitida (negocio no encontrado):', c.negocio); continue; }
-      let creados = 0;
+      let creados = 0; const fotos = {};
       for (const pr of c.productos) {
         const ya = await q('SELECT 1 FROM productos WHERE negocio_id=$1 AND lower(nombre)=lower($2)', [n[0].id, pr.nombre]);
         if (ya.rowCount) continue;
-        await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion) VALUES ($1,$2,$3,$4,$5)', [n[0].id, pr.nombre, pr.precio, pr.descripcion || '', pr.seccion || '']);
+        let imgId = null;
+        if (pr.img) {   // cada producto lleva su propia copia de la foto, para que el negocio pueda cambiarla sin afectar a los demás
+          fotos[pr.img] = fotos[pr.img] || require('fs').readFileSync(require('path').join(__dirname, 'semillas', pr.img));
+          imgId = (await q('INSERT INTO imagenes (mime, datos) VALUES ($1,$2) RETURNING id', ['image/jpeg', fotos[pr.img]])).rows[0].id;
+        }
+        await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id) VALUES ($1,$2,$3,$4,$5,$6)', [n[0].id, pr.nombre, pr.precio, pr.descripcion || '', pr.seccion || '', imgId]);
         creados++;
       }
       await q('INSERT INTO ajustes_app (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO NOTHING', [c.clave, new Date().toISOString()]);
