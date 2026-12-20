@@ -138,7 +138,8 @@ async function iniciarDB() {
 
 // Productos que el admin pidió cargar una sola vez (no se repiten aunque luego se borren)
 const CARGAS = [
-  { clave: 'carga_kami_maracumango', negocio: 'Paletas Kami', nombre: 'Maracumango', precio: 2000, descripcion: 'Paleta artesanal de maracuyá y mango' },
+  { clave: 'carga_kami_maracumango', negocio: 'Paletas Kami', productos: [{ nombre: 'Maracumango', precio: 2000, descripcion: 'Paleta artesanal de maracuyá y mango', seccion: '' }] },
+  { clave: 'carga_cerodieta_menu', negocio: 'CeroDieta', productos: [{"nombre": "Salchipapa especial", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Ranchipollo", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa ranchera", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa mixta", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Choripollo", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Butipapa", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa sencilla", "precio": 13000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 2 personas", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 3 personas", "precio": 22000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 4 personas", "precio": 32000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 5 personas", "precio": 37000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 6 personas", "precio": 42000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 7 personas", "precio": 47000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 8 personas", "precio": 60000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Perro sencillo", "precio": 7000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro ranchero", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro suizo", "precio": 17000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Choriperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Butiperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Hamburguesa sencilla", "precio": 14000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa doble carne", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa carne y pollo", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Punta gorda", "precio": 28000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Pechuga", "precio": 18000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Chorizo", "precio": 8000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Picada 4 carnes", "precio": 30000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Jugo de guanábana", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de zapote", "precio": 9000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de maracuyá", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de mora", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de lulo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de níspero", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Milo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de fresa", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de tomate de árbol", "precio": 8000, "seccion": "Jugos", "descripcion": ""}] },
 ];
 async function cargasUnicas() {
   for (const c of CARGAS) {
@@ -146,10 +147,15 @@ async function cargasUnicas() {
       if ((await q('SELECT 1 FROM ajustes_app WHERE clave=$1', [c.clave])).rowCount) continue;
       const n = (await q('SELECT id FROM negocios WHERE nombre=$1', [c.negocio])).rows;
       if (n.length !== 1) { console.log('Carga omitida (negocio no encontrado):', c.negocio); continue; }
-      const ya = await q('SELECT 1 FROM productos WHERE negocio_id=$1 AND lower(nombre)=lower($2)', [n[0].id, c.nombre]);
-      if (!ya.rowCount) await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion) VALUES ($1,$2,$3,$4,$5)', [n[0].id, c.nombre, c.precio, c.descripcion, '']);
+      let creados = 0;
+      for (const pr of c.productos) {
+        const ya = await q('SELECT 1 FROM productos WHERE negocio_id=$1 AND lower(nombre)=lower($2)', [n[0].id, pr.nombre]);
+        if (ya.rowCount) continue;
+        await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion) VALUES ($1,$2,$3,$4,$5)', [n[0].id, pr.nombre, pr.precio, pr.descripcion || '', pr.seccion || '']);
+        creados++;
+      }
       await q('INSERT INTO ajustes_app (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO NOTHING', [c.clave, new Date().toISOString()]);
-      console.log('Producto cargado:', c.nombre, 'en', c.negocio);
+      console.log('Carga ' + c.clave + ': ' + creados + ' productos creados en ' + c.negocio);
     } catch (e) { console.error('carga', c.clave, e.message); }
   }
 }
