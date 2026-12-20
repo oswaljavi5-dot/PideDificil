@@ -568,7 +568,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km, tipo]);
     await cli.query('COMMIT');
     res.json({ codigo });
-    enviarPush(n.id, { titulo: tipo === 'recoger' ? '🏪 ¡Pedido nuevo para recoger!' : '🛵 ¡Pedido nuevo!', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
+    enviarPush(n.id, { titulo: tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
 }));

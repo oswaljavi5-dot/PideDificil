@@ -10,7 +10,7 @@ self.addEventListener('push', e => {
     const lista = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // Avisa a los paneles abiertos para que actualicen la lista de pedidos de una vez
     lista.forEach(c => c.postMessage({ tipo: 'push', datos: d }));
-    await self.registration.showNotification(d.titulo || '🛵 ¡Pedido nuevo!', {
+    await self.registration.showNotification(d.titulo || '🛵 Has recibido un pedido nuevo', {
       body: d.cuerpo || 'Tienes un pedido nuevo en PideYa',
       tag: d.tag || 'pedido', renotify: true, requireInteraction: true,
       vibrate: [300, 150, 300, 150, 600],

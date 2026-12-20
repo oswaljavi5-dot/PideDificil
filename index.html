@@ -444,7 +444,7 @@
 <div class="overlay" id="ovEditar"><div class="hoja"><button class="cerrar" onclick="cerrarOverlay('ovEditar')" aria-label="Cerrar">×</button><div id="editarCuerpo"></div></div></div>
 <div class="overlay" id="ovLegal"><div class="hoja legal"><button class="cerrar" onclick="cerrarLegal()" aria-label="Cerrar">×</button><div id="legalCuerpo"></div>
   <button class="btn-gris" style="margin-top:18px" onclick="cerrarLegal()">Cerrar</button></div></div>
-<div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b>🛵 ¡Pedido nuevo!</b><span id="toastTexto"></span></div>
+<div class="toast-pedido" id="toastPedido" onclick="verPedidoNuevo()"><b id="toastTitulo">🛵 ¡Has recibido un pedido nuevo!</b><span id="toastTexto"></span></div>
 <!-- Visor de imágenes -->
 <div class="overlay" id="ovImagen" onclick="cerrarOverlay('ovImagen')"><button class="cerrar" style="position:fixed" onclick="cerrarOverlay('ovImagen')" aria-label="Cerrar">×</button><img id="visorImg" class="visor" alt=""></div>
 
@@ -1602,7 +1602,7 @@ function revisarAvisoSonido() {
   document.getElementById('avisoSonido').classList.toggle('hidden', !falta);
 }
 async function activarAvisos() {
-  prepararSonido(); campanita();
+  prepararSonido(); campanita(); hablar('Avisos activados. Así te avisaré: has recibido un pedido nuevo', 1500);
   setTimeout(revisarAvisoSonido, 300);
 }
 // ---------- notificaciones push (llegan aunque el celular esté bloqueado) ----------
@@ -1720,16 +1720,40 @@ async function notificacionSistema(titulo, cuerpo, tag) {
   const op = {body: cuerpo, tag, renotify: true, requireInteraction: true, vibrate: [300, 150, 300, 150, 600]};
   try { if (swRegistro) return await swRegistro.showNotification(titulo, op); new Notification(titulo, op); } catch (e) {}
 }
+// ---------- voz: "Has recibido un pedido nuevo" ----------
+let vozES = null;
+function elegirVoz() {
+  try {
+    const vs = speechSynthesis.getVoices().filter(v => /^es/i.test(v.lang));
+    vozES = vs.find(v => /es[-_]CO/i.test(v.lang)) || vs.find(v => /es[-_](US|MX|419)/i.test(v.lang)) || vs[0] || null;
+  } catch (e) {}
+}
+if ('speechSynthesis' in window) { elegirVoz(); try { speechSynthesis.addEventListener('voiceschanged', elegirVoz); } catch (e) {} }
+function hablar(texto, espera = 0) {
+  if (!('speechSynthesis' in window)) return;
+  setTimeout(() => {
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(texto);
+      u.lang = vozES ? vozES.lang : 'es-CO'; if (vozES) u.voice = vozES;
+      u.rate = 0.95; u.volume = 1;
+      speechSynthesis.speak(u);
+    } catch (e) {}
+  }, espera);
+}
 let toastTimer = null;
 function avisarPedidoNuevo(nuevos) {
   campanita();
+  const recoge = nuevos.length === 1 && nuevos[0].tipo === 'recoger';
+  hablar(nuevos.length > 1 ? `Has recibido ${nuevos.length} pedidos nuevos` : recoge ? 'Has recibido un pedido nuevo para recoger' : 'Has recibido un pedido nuevo', 1500);
+  document.getElementById('toastTitulo').textContent = nuevos.length > 1 ? `🛵 ¡Has recibido ${nuevos.length} pedidos nuevos!` : recoge ? '🏪 ¡Has recibido un pedido nuevo para recoger!' : '🛵 ¡Has recibido un pedido nuevo!';
   try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
   const o = nuevos[0];
   const texto = nuevos.length > 1 ? `${nuevos.length} pedidos nuevos` : `${o.cliente_nombre} · ${money(o.total)} · ${o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`;
   document.getElementById('toastTexto').textContent = texto;
   document.getElementById('toastPedido').classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => document.getElementById('toastPedido').classList.remove('on'), 20000);
-  if (document.hidden && !pushActivo) notificacionSistema('🛵 ¡Pedido nuevo!', texto, 'pedido-' + o.id);
+  if (document.hidden && !pushActivo) notificacionSistema('🛵 Has recibido un pedido nuevo', texto, 'pedido-' + o.id);
 }
 function verPedidoNuevo() {
   document.getElementById('toastPedido').classList.remove('on');
@@ -1750,7 +1774,12 @@ document.addEventListener('visibilitychange', () => {
   actualizarPedidos(true);
   if (localStorage.getItem('pide_pantalla')) pedirPantalla();
 });
-document.addEventListener('pointerdown', () => { if (tipoSesion === 'negocio' && pollPanel) { prepararSonido(); setTimeout(revisarAvisoSonido, 200); } });
+let vozLista = false;
+function desbloquearVoz() {   // iPhone solo deja hablar si la primera voz sale de un toque
+  if (vozLista || !('speechSynthesis' in window)) return; vozLista = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+}
+document.addEventListener('pointerdown', () => { if (tipoSesion === 'negocio' && pollPanel) { prepararSonido(); desbloquearVoz(); setTimeout(revisarAvisoSonido, 200); } });
 function iniciarPoll() { detenerPoll(); pollPanel = setInterval(() => { if (tipoSesion === 'negocio' && token) actualizarPedidos(true); }, 10000); revisarAvisoSonido();
   document.getElementById('pantallaOn').checked = !!localStorage.getItem('pide_pantalla');
   if (localStorage.getItem('pide_pantalla')) pedirPantalla(); }
