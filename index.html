@@ -1330,8 +1330,11 @@ let tipoEntrega = 'domicilio';
 function cambiarEntrega(t) {
   const n = buscarNegocio(negocioCarritoId); if (!n || t === tipoEntrega) return;
   const v = id => { const el = document.getElementById(id); return el ? el.value : ''; };
-  const guardado = {nombre: v('cNombre'), tel: v('cTel'), notas: v('cNotas'), dir: v('cDir')};
+  const guardado = {nombre: v('cNombre'), tel: v('cTel'), notas: v('cNotas'), dir: v('cDir'), pagaCon: v('cPagaCon')};
+  const pagoAntes = metodoPago;   // el comprobante no se conserva: el total cambia entre domicilio y recoger
   tipoEntrega = t; pintarCheckout(n, guardado);
+  const btn = document.querySelector(`#checkoutCuerpo .metodo[data-m="${pagoAntes}"]`);
+  if (pagoAntes && btn && !btn.disabled) { elegirMetodo(pagoAntes); if (guardado.pagaCon && document.getElementById('cPagaCon')) { document.getElementById('cPagaCon').value = guardado.pagaCon; calcularVuelto(); } }
 }
 function pintarCheckout(n, previo) {
   const c = Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), previo && {nombre: previo.nombre, tel: previo.tel}, previo && previo.dir ? {dir: previo.dir} : {});
@@ -1342,9 +1345,14 @@ function pintarCheckout(n, previo) {
   document.getElementById('checkoutCuerpo').innerHTML = `
     <h2>Confirma tu pedido</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
     ${n.recoger ? `<label><b>¿Cómo lo quieres?</b></label><div class="metodos">
-      <button type="button" class="metodo ${recoge ? '' : 'on'}" onclick="cambiarEntrega('domicilio')">🛵 Domicilio<small>${esc(textoDomicilio(n))}</small></button>
-      <button type="button" class="metodo ${recoge ? 'on' : ''}" onclick="cambiarEntrega('recoger')">🏪 Recoger en el local<small>Sin costo de domicilio</small></button></div>` : ''}
+      <button type="button" class="metodo entrega ${recoge ? '' : 'on'}" onclick="cambiarEntrega('domicilio')">🛵 Domicilio<small>${esc(textoDomicilio(n))}</small></button>
+      <button type="button" class="metodo entrega ${recoge ? 'on' : ''}" onclick="cambiarEntrega('recoger')">🏪 Recoger en el local<small>Sin costo de domicilio</small></button></div>` : ''}
     ${recoge ? `<div class="aviso verde" style="font-size:13px">📍 Recoges en <b>${esc(n.nombre)}</b>${n.direccion ? ': ' + esc(n.direccion) : ''}${mapa ? ` · <a href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}<br>Te avisamos cuando esté listo.</div>` : ''}
+    <label><b>¿Cómo vas a pagar?</b></label>
+    <div class="metodos">
+      <button type="button" class="metodo" data-m="efectivo" ${efectivoOk ? '' : 'disabled'} onclick="elegirMetodo('efectivo')">💵 Efectivo<small>${efectivoOk ? (recoge ? 'Pagas al recoger' : 'Pagas al recibir') : 'Para recoger se paga por transferencia'}</small></button>
+      <button type="button" class="metodo" data-m="transferencia" ${n.qr ? '' : 'disabled'} onclick="elegirMetodo('transferencia')">📲 Transferencia<small>${n.qr ? 'Nequi, Bancolombia, Bre-B' : 'Este negocio no la tiene'}</small></button>
+    </div>
     <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${nomItem(i)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
       ${recoge ? '<div class="l" style="color:#555"><span>Recoges en el local</span><span>$0</span></div>' : `<div class="l" style="color:#555"><span>Domicilio${kmTexto(dom.km)}</span><span>${money(dom.valor)}</span></div>`}
       <div class="l t"><span>Total a pagar</span><span>${money(total)}</span></div></div>
@@ -1352,11 +1360,6 @@ function pintarCheckout(n, previo) {
     <label>Tu celular</label><input id="cTel" inputmode="tel" maxlength="20" value="${esc(c.tel || '')}" placeholder="Ej: 3001234567">
     ${recoge ? '' : `<label>Dirección o barrio para el domicilio</label><input id="cDir" maxlength="160" value="${esc(c.dir || '')}" placeholder="Ej: Calle 5 #4-3, barrio Centro">`}
     <label>Notas (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="${recoge ? 'Ej: sin cebolla, paso en 20 minutos' : 'Ej: sin cebolla, tocar el timbre'}">${esc(previo ? previo.notas : '')}</textarea>
-    <label><b>¿Cómo vas a pagar?</b></label>
-    <div class="metodos">
-      <button type="button" class="metodo" data-m="efectivo" ${efectivoOk ? '' : 'disabled'} onclick="elegirMetodo('efectivo')">💵 Efectivo<small>${efectivoOk ? (recoge ? 'Pagas al recoger' : 'Pagas al recibir') : 'Para recoger se paga por transferencia'}</small></button>
-      <button type="button" class="metodo" data-m="transferencia" ${n.qr ? '' : 'disabled'} onclick="elegirMetodo('transferencia')">📲 Transferencia<small>${n.qr ? 'Nequi, Bancolombia, Bre-B' : 'Este negocio no la tiene'}</small></button>
-    </div>
     <div id="bloqueEfectivo" class="hidden">
       <label>¿Con cuánto vas a pagar? (opcional, para que te lleven el vuelto)</label>
       <input id="cPagaCon" type="number" inputmode="numeric" placeholder="Ej: 50000" oninput="calcularVuelto()">
@@ -1383,7 +1386,7 @@ function pintarCheckout(n, previo) {
 const TEXTO_BOTON = {efectivo: 'Hacer pedido · pago en efectivo', transferencia: 'Enviar comprobante y hacer pedido'};
 function elegirMetodo(m) {
   metodoPago = m;
-  document.querySelectorAll('#checkoutCuerpo .metodo').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  document.querySelectorAll('#checkoutCuerpo .metodo[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
   document.getElementById('bloqueEfectivo').classList.toggle('hidden', m !== 'efectivo');
   const bt = document.getElementById('bloqueTransferencia'); if (bt) bt.classList.toggle('hidden', m !== 'transferencia');
   const btn = document.getElementById('btnEnviarPedido'); btn.disabled = false; btn.textContent = TEXTO_BOTON[m];
