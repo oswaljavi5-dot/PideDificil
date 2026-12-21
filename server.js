@@ -158,7 +158,24 @@ const CARGAS = [
   ] },
   { clave: 'carga_cerodieta_menu', negocio: 'CeroDieta', productos: [{"nombre": "Salchipapa especial", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Ranchipollo", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa ranchera", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa mixta", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Choripollo", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Butipapa", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa sencilla", "precio": 13000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 2 personas", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 3 personas", "precio": 22000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 4 personas", "precio": 32000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 5 personas", "precio": 37000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 6 personas", "precio": 42000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 7 personas", "precio": 47000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 8 personas", "precio": 60000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Perro sencillo", "precio": 7000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro ranchero", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro suizo", "precio": 17000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Choriperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Butiperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Hamburguesa sencilla", "precio": 14000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa doble carne", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa carne y pollo", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Punta gorda", "precio": 28000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Pechuga", "precio": 18000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Chorizo", "precio": 8000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Picada 4 carnes", "precio": 30000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Jugo de guanábana", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de zapote", "precio": 9000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de maracuyá", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de mora", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de lulo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de níspero", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Milo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de fresa", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de tomate de árbol", "precio": 8000, "seccion": "Jugos", "descripcion": ""}] },
 ];
+// QR de pago que el admin pidió poner a un negocio (una sola vez)
+const CARGAS_QR = [
+  { clave: 'carga_qr_michepop_1', negocio_id: 9, nombre_empieza: 'Miche Pop', archivo: 'michepop_qr.jpg' },
+];
 async function cargasUnicas() {
+  for (const c of CARGAS_QR) {
+    try {
+      if ((await q('SELECT 1 FROM ajustes_app WHERE clave=$1', [c.clave])).rowCount) continue;
+      const n = (await q('SELECT id, qr_id FROM negocios WHERE id=$1 AND nombre LIKE $2', [c.negocio_id, c.nombre_empieza + '%'])).rows[0];
+      if (!n) { console.log('Carga de QR omitida (negocio no encontrado):', c.nombre_empieza); continue; }
+      const datos = require('fs').readFileSync(require('path').join(__dirname, 'semillas', c.archivo));
+      const img = (await q('INSERT INTO imagenes (mime, datos) VALUES ($1,$2) RETURNING id', ['image/jpeg', datos])).rows[0].id;
+      await q('UPDATE negocios SET qr_id=$1 WHERE id=$2', [img, n.id]);
+      if (n.qr_id) await q('DELETE FROM imagenes WHERE id=$1', [n.qr_id]).catch(() => {});
+      await q('INSERT INTO ajustes_app (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO NOTHING', [c.clave, new Date().toISOString()]);
+      console.log('QR de pago cargado en', c.nombre_empieza, '(antes:', n.qr_id || 'sin QR', ')');
+    } catch (e) { console.error('carga', c.clave, e.message); }
+  }
   for (const c of CARGAS) {
     try {
       if ((await q('SELECT 1 FROM ajustes_app WHERE clave=$1', [c.clave])).rowCount) continue;
