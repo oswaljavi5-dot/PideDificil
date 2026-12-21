@@ -521,6 +521,25 @@ app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
 }));
 
 // ---------- pedidos (cliente) ----------
+// Arma los ítems de un pedido con los precios y adicionales actuales del negocio
+async function armarItems(n, pedidos) {
+  const pr = await q('SELECT * FROM productos WHERE negocio_id=$1', [n.id]);
+  const items = [];
+  for (const it of pedidos) {
+    const p = pr.rows.find(x => x.id === entero(it.id)), cant = entero(it.cantidad);
+    if (!p || p.agotado) err('Uno de los productos se agotó o ya no está. Revisa tu pedido.');
+    if (!(cant >= 1 && cant <= 99)) err('Cantidad no válida');
+    const pedidosAd = Array.isArray(it.adicionales) ? it.adicionales.map(x => sinTildes(x)) : [];
+    const disp = p.adicionales || [];
+    if (pedidosAd.some(x => !disp.some(a => sinTildes(a.nombre) === x))) err('Uno de los adicionales de ' + p.nombre + ' ya no está. Revisa tu pedido.');
+    const ads = disp.filter(a => pedidosAd.includes(sinTildes(a.nombre))).map(a => ({ nombre: a.nombre, precio: a.precio }));
+    const unidad = p.precio + ads.reduce((s, a) => s + a.precio, 0), clave = ads.map(a => a.nombre).join('|');
+    const previo = items.find(x => x.id === p.id && (x.adicionales || []).map(a => a.nombre).join('|') === clave);
+    if (previo) previo.cantidad += cant;
+    else items.push(ads.length ? { id: p.id, nombre: p.nombre, precio: unidad, base: p.precio, adicionales: ads, cantidad: cant } : { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
+  }
+  return items;
+}
 app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   limitar('pedido:' + req.ip, 60, 60 * 60e3);
   const negocioId = entero(req.body.negocio_id);
@@ -553,21 +572,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (tipo === 'recoger' && metodo === 'efectivo' && !n.recoger_efectivo) err('Para recoger en ' + n.nombre + ' debes pagar por transferencia.');
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
-  const pr = await q('SELECT * FROM productos WHERE negocio_id=$1', [n.id]);
-  const items = [];
-  for (const it of pedidos) {
-    const p = pr.rows.find(x => x.id === entero(it.id)), cant = entero(it.cantidad);
-    if (!p || p.agotado) err('Uno de los productos se agotó o ya no está. Revisa tu pedido.');
-    if (!(cant >= 1 && cant <= 99)) err('Cantidad no válida');
-    const pedidosAd = Array.isArray(it.adicionales) ? it.adicionales.map(x => sinTildes(x)) : [];
-    const disp = p.adicionales || [];
-    if (pedidosAd.some(x => !disp.some(a => sinTildes(a.nombre) === x))) err('Uno de los adicionales de ' + p.nombre + ' ya no está. Revisa tu pedido.');
-    const ads = disp.filter(a => pedidosAd.includes(sinTildes(a.nombre))).map(a => ({ nombre: a.nombre, precio: a.precio }));
-    const unidad = p.precio + ads.reduce((s, a) => s + a.precio, 0), clave = ads.map(a => a.nombre).join('|');
-    const previo = items.find(x => x.id === p.id && (x.adicionales || []).map(a => a.nombre).join('|') === clave);
-    if (previo) previo.cantidad += cant;
-    else items.push(ads.length ? { id: p.id, nombre: p.nombre, precio: unidad, base: p.precio, adicionales: ads, cantidad: cant } : { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
-  }
+  const items = await armarItems(n, pedidos);
   const dom = tipo !== 'domicilio' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
   let pagaCon = null;
@@ -988,6 +993,21 @@ app.get('/api/mi-negocio/pedidos/:id/comprobante', soloNegocio, h(async (req, re
 }));
 
 const TRANSICIONES = { pendiente: ['confirmado', 'rechazado'], por_verificar: ['confirmado', 'rechazado'], confirmado: ['en_camino', 'entregado'], en_camino: ['entregado'], rechazado: [], entregado: [] };
+// El negocio (mesero) toma el pedido de una mesa desde su panel: entra directo a preparación
+app.post('/api/mi-negocio/pedidos-mesa', soloNegocio, h(async (req, res) => {
+  const b = req.body || {}, mesa = entero(b.mesa), notas = texto(b.notas, 200), nombre = texto(b.nombre, 60) || 'Mesero';
+  const n = (await q('SELECT * FROM negocios WHERE id=$1', [req.negocioId])).rows[0];
+  if (!n.mesas_activo || !(mesa >= 1 && mesa <= n.mesas_cantidad)) err('Elige una mesa válida');
+  const pedidos = Array.isArray(b.items) ? b.items : [];
+  if (!pedidos.length || pedidos.length > 50) err('Agrega al menos un producto');
+  const items = await armarItems(n, pedidos);
+  const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
+  let codigo;
+  for (let i = 0; i < 6; i++) { codigo = nuevoCodigo(); if (!(await q('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo])).rowCount) break; }
+  await q(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, metodo_pago, estado, tipo, mesa, terminos_at)
+    VALUES ($1,$2,$3,'',$4,$5,$6,0,$7,'mesa','confirmado','mesa',$8, now())`, [codigo, n.id, nombre, 'Mesa ' + mesa, notas, JSON.stringify(items), total, mesa]);
+  res.json({ ok: true, codigo, total });
+}));
 // Mesas: cuentas abiertas (pedidos en mesa sin cobrar)
 app.get('/api/mi-negocio/mesas', soloNegocio, h(async (req, res) => {
   const r = await q(`SELECT mesa, count(*)::int AS pedidos, COALESCE(SUM(total),0)::int AS total, min(creado) AS desde,

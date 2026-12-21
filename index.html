@@ -52,6 +52,10 @@
   .item img,.item .mini{width:64px;height:64px;border-radius:10px;object-fit:cover;flex-shrink:0}
   .mini{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:24px}
   .item b{color:var(--verde);display:block}
+  .tm-fila{display:flex;gap:10px}.tm-fila>div{flex:1;min-width:0}
+  .tm-productos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px;max-height:320px;overflow-y:auto;padding:2px}
+  .tm-prod{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid #E5E7EB;background:white;border-radius:12px;padding:10px;font:inherit;font-size:14px;cursor:pointer;min-height:44px}
+  .tm-prod b{color:var(--verde-oscuro);font-size:13px} .tm-prod:active{background:#ECFDF5}
   .chip-mesa{display:inline-block;background:#DBEAFE;color:#1E40AF;font-weight:800;font-size:12px;padding:4px 10px;border-radius:10px;letter-spacing:.3px}
   .qr-mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-top:8px}
   .qr-mesa{border:1px solid #E5E7EB;border-radius:14px;padding:10px;text-align:center;background:white}
@@ -267,6 +271,8 @@
     #tabProductos #formProducto{position:sticky;top:16px;margin:0}
     #tabProductos > .card-panel{margin:0}
     #tabNegocio:not(.hidden){column-count:2;column-gap:18px}
+    #tabMesas:not(.hidden){display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px;align-items:start}
+    #tabMesas > .card-panel{margin:0} #tabMesas > .card-panel:nth-child(n+3){grid-column:1/-1}
     #tabNegocio .card-panel{break-inside:avoid;display:inline-block;width:100%;margin:0 0 18px}
     #tabContabilidad .card-panel{padding:22px 26px}
   }
@@ -583,6 +589,16 @@
     </div>
 
     <div id="tabMesas" class="hidden">
+    <div class="card-panel" id="cardTomar"><h2>📝 Tomar pedido de una mesa</h2>
+      <p style="font-size:13px;color:#6B7280">Para cuando el cliente le pide al mesero. El pedido entra directo a preparación y se suma a la cuenta de la mesa.</p>
+      <div class="tm-fila"><div><label>Mesa</label><select id="tmMesa" class="campo"></select></div>
+        <div style="flex:2"><label>Cliente (opcional)</label><input id="tmNombre" maxlength="60" placeholder="Ej: Señor de la camisa azul"></div></div>
+      <input id="tmBuscar" type="search" placeholder="🔍 Buscar producto" oninput="pintarTomar()" aria-label="Buscar producto" style="margin-top:8px">
+      <div id="tmProductos" class="tm-productos"></div>
+      <div id="tmTicket"></div>
+      <label>Notas para la cocina (opcional)</label><textarea id="tmNotas" maxlength="200" placeholder="Ej: una sin cebolla"></textarea>
+      <div id="tmMsg" class="msg"></div>
+      <button class="btn-naranja" id="btnTomar" onclick="enviarTomar()">🍽️ Enviar a la cocina</button></div>
     <div class="card-panel" id="cardCuentas"><h2>🍽️ Cuentas abiertas <button class="pill" style="float:right" onclick="cargarMesas()">↻ Actualizar</button></h2>
       <p style="font-size:13px;color:#6B7280">Los clientes escanean el QR de su mesa y piden desde el celular. Los pedidos llegan a la pestaña Pedidos y se van sumando aquí. Al final cobras la cuenta.</p>
       <div id="listaCuentas"></div></div>
@@ -1182,7 +1198,7 @@ const claveCarrito = (pid, ads) => pid + (ads && ads.length ? '~' + ads.join('|'
 function precioConAdic(p, ads) { return p.precio + (ads || []).reduce((s, nom) => { const a = (p.adicionales || []).find(x => x.nombre === nom); return s + (a ? a.precio : 0); }, 0); }
 let adicElegidos = null;
 function abrirAdicionales(pid) {
-  const p = negocioActual && negocioActual.productos.find(x => x.id === pid); if (!p) return;
+  const p = prodsAdic().find(x => x.id === pid); if (!p) return;
   adicElegidos = {pid, cant: 1};
   document.getElementById('adicCuerpo').innerHTML = `<h2>${esc(p.nombre)}</h2>${p.descripcion ? `<p style="font-size:13px;color:#6B7280;margin-top:-4px">${esc(p.descripcion)}</p>` : ''}
     <div style="font-size:14px;margin:6px 0 4px">Precio: <b>${money(p.precio)}</b></div>
@@ -1194,21 +1210,24 @@ function abrirAdicionales(pid) {
   totalAdicionales(); abrirOverlay('ovAdic');
 }
 function adicMarcados() {
-  const p = negocioActual.productos.find(x => x.id === adicElegidos.pid);
+  const p = prodsAdic().find(x => x.id === adicElegidos.pid);
   return [...document.querySelectorAll('#adicCuerpo .op-adic input:checked')].map(c => p.adicionales[+c.dataset.i].nombre);
 }
 function totalAdicionales() {
-  const p = negocioActual.productos.find(x => x.id === adicElegidos.pid);
+  const p = prodsAdic().find(x => x.id === adicElegidos.pid);
   document.getElementById('adicCant').textContent = adicElegidos.cant;
   document.getElementById('btnAdicAgregar').textContent = 'Agregar al carrito · ' + money(precioConAdic(p, adicMarcados()) * adicElegidos.cant);
 }
 function cantAdicional(d) { adicElegidos.cant = Math.max(1, Math.min(99, adicElegidos.cant + d)); totalAdicionales(); }
-function confirmarAdicionales() { const ads = adicMarcados(), c = adicElegidos.cant; cerrarOverlay('ovAdic'); agregar(adicElegidos.pid, ads, c); }
+function confirmarAdicionales() { const ads = adicMarcados(), c = adicElegidos.cant; cerrarOverlay('ovAdic'); if (adicFuente) adicFuente.alAgregar(adicElegidos.pid, ads, c); else agregar(adicElegidos.pid, ads, c); }
+// De dónde salen los productos del selector de adicionales: la tienda del cliente o el panel del mesero
+let adicFuente = null;
+const prodsAdic = () => adicFuente ? adicFuente.productos : (negocioActual ? negocioActual.productos : []);
 function agregar(pid, ads, cant) {
   const n = negocioActual; if (!n) return;
   const p = n.productos.find(x => x.id === pid);
   if (!p || p.agotado || !estado(n).abierto) return;
-  if (ads === undefined && (p.adicionales || []).length) return abrirAdicionales(pid);
+  if (ads === undefined && (p.adicionales || []).length) { adicFuente = null; return abrirAdicionales(pid); }
   if (negocioCarritoId && String(negocioCarritoId) !== String(n.id)) {
     const otro = buscarNegocio(negocioCarritoId);
     if (!confirm('Ya tienes un pedido de ' + (otro ? otro.nombre : 'otro negocio') + '. ¿Borrarlo y pedir solo en ' + n.nombre + '?')) return;
@@ -2351,6 +2370,11 @@ function pintarAjustesMesas() {
   const cant = n.mesas_activo ? n.mesas_cantidad : 0;
   document.getElementById('cardQRMesas').classList.toggle('hidden', !cant);
   document.getElementById('cardCuentas').classList.toggle('hidden', !cant);
+  document.getElementById('cardTomar').classList.toggle('hidden', !cant);
+  const sel = document.getElementById('tmMesa'), antes = sel.value;
+  sel.innerHTML = Array.from({length: cant}, (_, i) => `<option value="${i + 1}">Mesa ${i + 1}</option>`).join('');
+  if (antes && antes <= cant) sel.value = antes;
+  pintarTomar();
   document.getElementById('qrMesas').innerHTML = Array.from({length: cant}, (_, i) => i + 1).map(m =>
     `<div class="qr-mesa"><img src="/api/qr.svg?t=${encodeURIComponent(enlaceMesa(n, m))}" alt="Código QR de la mesa ${m}" loading="lazy"><b>Mesa ${m}</b></div>`).join('');
 }
@@ -2375,8 +2399,44 @@ async function cargarMesas() {
     return `<div class="cuenta-mesa"><div class="cab"><b>🍽️ Mesa ${c.mesa}</b><span class="monto">${money(c.total)}</span></div>
       <div class="lin" style="font-size:12px;color:#6B7280">${plural(c.pedidos, 'pedido', 'pedidos')} · desde las ${new Date(c.desde).toLocaleTimeString('es-CO', {timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit'})}${c.por_aceptar ? ` · <b style="color:#B45309">${c.por_aceptar} por aceptar</b>` : ''}</div>
       <div class="resumen">${Object.values(items).map(i => `<div class="l"><span>${i.cant}× ${esc(i.n)}</span><span>${money(i.valor)}</span></div>`).join('')}</div>
-      <div class="acc"><button class="add" onclick="cerrarMesa(${c.mesa}, 'efectivo', ${c.total})">💵 Cobrar en efectivo</button><button class="add" style="background:#2563EB" onclick="cerrarMesa(${c.mesa}, 'transferencia', ${c.total})">📲 Cobrar por transferencia</button></div></div>`;
+      <div class="acc"><button class="pill" onclick="tomarParaMesa(${c.mesa})">➕ Agregar pedido</button><button class="add" onclick="cerrarMesa(${c.mesa}, 'efectivo', ${c.total})">💵 Cobrar en efectivo</button><button class="add" style="background:#2563EB" onclick="cerrarMesa(${c.mesa}, 'transferencia', ${c.total})">📲 Cobrar por transferencia</button></div></div>`;
   }).join('') : '<p style="color:#888">No hay mesas con cuenta abierta.</p>';
+}
+// --- el mesero toma el pedido ---
+let tmItems = {};
+function pintarTomar() {
+  const n = datosNegocio; if (!n || !n.mesas_activo) return;
+  const t = sinTildes(document.getElementById('tmBuscar').value.trim());
+  const prods = n.productos.filter(p => !p.agotado && (!t || sinTildes(p.nombre + ' ' + (p.seccion || '')).includes(t)));
+  document.getElementById('tmProductos').innerHTML = prods.length ? prods.map(p => `<button type="button" class="tm-prod" onclick="tmAgregar(${p.id})">
+      <span>${esc(p.nombre)}${(p.adicionales || []).length ? ' <small>➕</small>' : ''}</span><b>${money(p.precio)}</b></button>`).join('') : '<p style="color:#888;font-size:13px">No hay productos con ese nombre.</p>';
+  const lista = Object.values(tmItems), total = lista.reduce((a, i) => a + i.precio * i.cant, 0);
+  document.getElementById('tmTicket').innerHTML = lista.length ? `<div class="resumen" style="margin-top:10px">${lista.map(i => `<div class="l" style="align-items:center"><span>${nomItem(i)}</span>
+      <span class="cantidad" style="flex-shrink:0"><button aria-label="Quitar uno" data-k="${esc(i.k)}" onclick="tmCambiar(this.dataset.k, -1)">−</button><span>${i.cant}</span><button aria-label="Agregar uno" data-k="${esc(i.k)}" onclick="tmCambiar(this.dataset.k, 1)">+</button></span></div>`).join('')}
+      <div class="l t"><span>Total de este pedido</span><span>${money(total)}</span></div></div>` : '<p style="color:#888;font-size:13px;margin-top:8px">Toca los productos para agregarlos al pedido.</p>';
+  const b = document.getElementById('btnTomar'); b.disabled = !lista.length;
+}
+function tmAgregar(pid, ads, cant) {
+  const p = datosNegocio.productos.find(x => x.id === pid); if (!p) return;
+  if (ads === undefined && (p.adicionales || []).length) { adicFuente = {productos: datosNegocio.productos, alAgregar: tmAgregar}; return abrirAdicionales(pid); }
+  ads = ads || []; const k = claveCarrito(pid, ads);
+  if (!tmItems[k]) tmItems[k] = {k, id: pid, nombre: p.nombre, precio: precioConAdic(p, ads), adicionales: ads, cant: 0};
+  tmItems[k].cant = Math.min(99, tmItems[k].cant + (cant || 1));
+  adicFuente = null; pintarTomar();
+}
+function tmCambiar(k, d) { const i = tmItems[k]; if (!i) return; i.cant += d; if (i.cant <= 0) delete tmItems[k]; else if (i.cant > 99) i.cant = 99; pintarTomar(); }
+function tomarParaMesa(m) { document.getElementById('tmMesa').value = m; document.getElementById('cardTomar').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+async function enviarTomar() {
+  const lista = Object.values(tmItems); if (!lista.length) return mostrar('tmMsg', 'Agrega al menos un producto');
+  const mesa = document.getElementById('tmMesa').value, b = document.getElementById('btnTomar'); b.disabled = true; b.textContent = 'Enviando…';
+  try {
+    const r = await api('/mi-negocio/pedidos-mesa', {method: 'POST', body: {mesa, nombre: document.getElementById('tmNombre').value.trim(), notas: document.getElementById('tmNotas').value.trim(),
+      items: lista.map(i => ({id: i.id, cantidad: i.cant, adicionales: i.adicionales}))}});
+    tmItems = {}; ['tmNombre', 'tmNotas', 'tmBuscar'].forEach(id => document.getElementById(id).value = '');
+    mostrar('tmMsg', `Pedido de la Mesa ${mesa} enviado a la cocina (${money(r.total)}).`, 'ok');
+    actualizarPedidos(true); cargarMesas();
+  } catch (e) { mostrar('tmMsg', e.message); }
+  b.textContent = '🍽️ Enviar a la cocina'; pintarTomar();
 }
 async function cerrarMesa(mesa, metodo, total) {
   if (!confirm(`¿Cobrar ${money(total)} de la Mesa ${mesa} ${metodo === 'efectivo' ? 'en efectivo' : 'por transferencia'}? La cuenta queda cerrada y la mesa libre.`)) return;
