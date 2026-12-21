@@ -52,6 +52,14 @@
   .item img,.item .mini{width:64px;height:64px;border-radius:10px;object-fit:cover;flex-shrink:0}
   .mini{background:#D1FAE5;display:flex;align-items:center;justify-content:center;font-size:24px}
   .item b{color:var(--verde);display:block}
+  .chip-mesa{display:inline-block;background:#DBEAFE;color:#1E40AF;font-weight:800;font-size:12px;padding:4px 10px;border-radius:10px;letter-spacing:.3px}
+  .qr-mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-top:8px}
+  .qr-mesa{border:1px solid #E5E7EB;border-radius:14px;padding:10px;text-align:center;background:white}
+  .qr-mesa img{width:100%;aspect-ratio:1;display:block} .qr-mesa b{display:block;margin-top:4px}
+  .cuenta-mesa{border:1px solid #E5E7EB;border-radius:14px;padding:14px;margin-top:10px;background:#FCFCFD}
+  .cuenta-mesa .cab{display:flex;justify-content:space-between;align-items:center;font-size:17px}
+  .cuenta-mesa .monto{font-weight:800;color:var(--verde-oscuro)}
+  .aviso-mesa{margin:12px 18px 0;background:#DBEAFE;color:#1E3A8A;border-radius:14px;padding:12px 14px;font-size:14px}
   .chip-recoger{display:inline-block;background:#FEF3C7;color:#92400E;font-weight:800;font-size:12px;padding:4px 10px;border-radius:10px;letter-spacing:.3px}
   .adic-linea{display:block;font-size:12px;color:#047857;font-weight:500;margin-top:1px;line-height:1.3}
   .adic-fila{display:flex;gap:6px;align-items:center}
@@ -548,6 +556,7 @@
     <div class="tabs" id="tabsNegocio" role="tablist">
       <button class="act" id="tabBtnPedidos" role="tab" onclick="irTab('pedidos')">🧾 Pedidos<span id="badgePedidos"></span></button>
       <button id="tabBtnProductos" role="tab" onclick="irTab('productos')">📋 Productos</button>
+      <button id="tabBtnMesas" role="tab" onclick="irTab('mesas')">🍽️ Mesas<span id="badgeMesas"></span></button>
       <button id="tabBtnContabilidad" role="tab" onclick="irTab('contabilidad')">💰 Contabilidad</button>
       <button id="tabBtnNegocio" role="tab" onclick="irTab('negocio')">⚙️ Negocio<span id="puntoNegocio"></span></button>
     </div>
@@ -571,6 +580,20 @@
         <div class="fila hidden" id="fechasConta"><div><label>Desde</label><input type="date" id="contaDesde" onchange="cargarContabilidad()"></div><div><label>Hasta</label><input type="date" id="contaHasta" onchange="cargarContabilidad()"></div></div>
         <div id="contaCuerpo"><p style="color:#888">Cargando…</p></div>
       </div>
+    </div>
+
+    <div id="tabMesas" class="hidden">
+    <div class="card-panel" id="cardCuentas"><h2>🍽️ Cuentas abiertas <button class="pill" style="float:right" onclick="cargarMesas()">↻ Actualizar</button></h2>
+      <p style="font-size:13px;color:#6B7280">Los clientes escanean el QR de su mesa y piden desde el celular. Los pedidos llegan a la pestaña Pedidos y se van sumando aquí. Al final cobras la cuenta.</p>
+      <div id="listaCuentas"></div></div>
+    <div class="card-panel"><h2>⚙️ Pedidos en mesa</h2>
+      <label class="check"><input type="checkbox" id="msActivo"> Recibir pedidos en mesa con QR</label>
+      <label>¿Cuántas mesas tienes?</label><input id="msCantidad" type="number" inputmode="numeric" min="1" max="100" placeholder="Ej: 8">
+      <div id="msMsg" class="msg"></div>
+      <button class="btn-naranja" onclick="guardarMesas()">Guardar</button></div>
+    <div class="card-panel" id="cardQRMesas"><h2>🔳 QR de las mesas <button class="pill" style="float:right" onclick="imprimirQRMesas()">🖨️ Imprimir</button></h2>
+      <p style="font-size:13px;color:#6B7280">Imprime y pega cada QR en su mesa. Al escanearlo, el cliente ve tu menú y su pedido llega marcado con el número de la mesa.</p>
+      <div id="qrMesas" class="qr-mesas"></div></div>
     </div>
 
     <div id="tabNegocio" class="hidden">
@@ -965,6 +988,14 @@ function cerrarLegal() { cerrarOverlay('ovLegal'); if (legalPorRuta) { legalPorR
 const enlaceDe = n => location.origin + '/' + n.enlace;
 const negocioPorEnlace = e => negocios.find(n => n.enlace === e);
 let enlaceRevisado = false;
+// Modo mesa: el cliente llegó escaneando el QR de una mesa (?mesa=N en el enlace del negocio)
+let mesaModo = null;
+try {
+  const mq = parseInt(new URLSearchParams(location.search).get('mesa'), 10), ruta0 = decodeURIComponent(location.pathname.slice(1)).toLowerCase();
+  if (mq >= 1 && mq <= 100 && ruta0) { mesaModo = {enlace: ruta0, mesa: mq}; sessionStorage.setItem('pide_mesa', JSON.stringify(mesaModo)); }
+  else mesaModo = JSON.parse(sessionStorage.getItem('pide_mesa') || 'null');
+} catch (e) {}
+const mesaDe = n => n && mesaModo && mesaModo.enlace === n.enlace && n.mesas >= mesaModo.mesa ? mesaModo.mesa : null;
 function rutaNegocio() {
   let ruta = ''; try { ruta = decodeURIComponent(location.pathname.slice(1)).toLowerCase(); } catch (e) {}
   return ruta ? negocioPorEnlace(ruta) : null;
@@ -1113,6 +1144,7 @@ function abrirNegocio(id, productoId, desdeHistorial) {
     <div class="t-info"><h2>${esc(n.nombre)}</h2>${lineaEstado(n)}
       <div class="t-chips"><span>🛵 ${esc(textoDomicilio(n))}</span>${n.recoger ? '<span>🏪 Recoger en el local</span>' : ''}<span>💵 ${pagos}</span></div>
       ${e.abierto ? '' : '<div class="aviso rojo" style="margin-top:10px">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}</div>
+    ${mesaDe(n) ? `<div class="aviso-mesa">🍽️ Estás pidiendo para la <b>Mesa ${mesaDe(n)}</b>. Elige lo que quieras y te lo llevan a la mesa. <b>Pagas al final.</b></div>` : ''}
     ${nav}
     <div class="t-menu">${secciones || '<p style="color:#888;padding:20px 0">Este negocio aún no tiene productos.</p>'}</div></div>`;
   window.scrollTo(0, 0);
@@ -1336,7 +1368,24 @@ function cambiarEntrega(t) {
   const btn = document.querySelector(`#checkoutCuerpo .metodo[data-m="${pagoAntes}"]`);
   if (pagoAntes && btn && !btn.disabled) { elegirMetodo(pagoAntes); if (guardado.pagaCon && document.getElementById('cPagaCon')) { document.getElementById('cPagaCon').value = guardado.pagaCon; calcularVuelto(); } }
 }
+function pintarCheckoutMesa(n, mesa) {
+  const c = JSON.parse(localStorage.getItem('pide_cliente') || '{}'), total = subtotalCarrito();
+  document.getElementById('checkoutCuerpo').innerHTML = `
+    <h2>Pedido para la Mesa ${mesa}</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
+    <div class="aviso-mesa" style="margin:8px 0">🍽️ Te lo llevan a la <b>Mesa ${mesa}</b>. No pagas ahora: pagas toda la cuenta al final, en efectivo o transferencia.</div>
+    <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${nomItem(i)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
+      <div class="l t"><span>Total de este pedido</span><span>${money(total)}</span></div></div>
+    <label>Tu nombre</label><input id="cNombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej: Carlos">
+    <label>Notas para la cocina (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="Ej: sin cebolla, la carne bien asada"></textarea>
+    <label class="acepto"><input type="checkbox" id="cAcepto" ${localStorage.getItem('pide_acepto') ? 'checked' : ''}> <span>Acepto la <a onclick="mostrarLegal('privacidad')">política de privacidad</a> y los <a onclick="mostrarLegal('terminos')">términos y condiciones</a>.</span></label>
+    <div id="checkoutMsg" class="msg"></div>
+    <button class="btn-naranja" id="btnEnviarPedido" onclick="enviarPedido(${n.id}, ${total})">${TEXTO_BOTON.mesa}</button>
+    <button class="btn-gris" onclick="cerrarOverlay('ovCheckout')">← Volver y cambiar mi pedido</button>`;
+  metodoPago = 'mesa'; totalCheckout = total;
+  abrirOverlay('ovCheckout'); document.querySelector('#ovCheckout').scrollTop = 0;
+}
 function pintarCheckout(n, previo) {
+  if (mesaDe(n)) return pintarCheckoutMesa(n, mesaDe(n));
   const c = Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), previo && {nombre: previo.nombre, tel: previo.tel}, previo && previo.dir ? {dir: previo.dir} : {});
   const recoge = tipoEntrega === 'recoger', efectivoOk = !recoge || n.recoger_efectivo !== false;
   const dom = recoge ? {valor: 0, km: null} : calcularDomicilio(n, ubicacion.lat, ubicacion.lng);
@@ -1383,7 +1432,7 @@ function pintarCheckout(n, previo) {
   if (!n.qr && efectivoOk) elegirMetodo('efectivo');
   if (n.qr && !efectivoOk) elegirMetodo('transferencia');
 }
-const TEXTO_BOTON = {efectivo: 'Hacer pedido · pago en efectivo', transferencia: 'Enviar comprobante y hacer pedido'};
+const TEXTO_BOTON = {mesa: '🍽️ Enviar pedido a la cocina', efectivo: 'Hacer pedido · pago en efectivo', transferencia: 'Enviar comprobante y hacer pedido'};
 function elegirMetodo(m) {
   metodoPago = m;
   document.querySelectorAll('#checkoutCuerpo .metodo[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m));
@@ -1411,8 +1460,25 @@ async function elegirComprobante(input) {
 async function enviarPedido(negocioId, total) {
   if (pidiendo) return;
   const v = id => document.getElementById(id).value.trim();
-  const nombre = v('cNombre'), tel = v('cTel'), dir = tipoEntrega === 'recoger' ? 'Recoge en el local' : v('cDir');
+  const enMesa = metodoPago === 'mesa', mesa = enMesa ? mesaDe(buscarNegocio(negocioId)) : null;
+  const nombre = v('cNombre'), tel = enMesa ? '' : v('cTel'), dir = enMesa ? 'Mesa ' + mesa : tipoEntrega === 'recoger' ? 'Recoge en el local' : v('cDir');
   if (nombre.length < 2) return mostrar('checkoutMsg', 'Escribe tu nombre');
+  if (enMesa) {
+    if (!document.getElementById('cAcepto').checked) return mostrar('checkoutMsg', 'Para pedir debes aceptar la política de privacidad y los términos');
+    if (!ubicacion) return mostrar('checkoutMsg', 'Necesitamos tu ubicación. Cierra esta ventana y vuelve a tocar "Hacer pedido".');
+    prepararSonido(); pidiendo = true; const b = document.getElementById('btnEnviarPedido'); b.disabled = true; b.textContent = 'Enviando…'; mostrar('checkoutMsg', '');
+    try {
+      const f = new FormData();
+      f.append('negocio_id', negocioId); f.append('tipo', 'mesa'); f.append('mesa', mesa);
+      f.append('items', JSON.stringify(Object.values(carrito).map(i => ({id: i.id, cantidad: i.cant, adicionales: i.adicionales || []}))));
+      f.append('nombre', nombre); f.append('notas', v('cNotas')); f.append('total_esperado', total);
+      f.append('lat', ubicacion.lat); f.append('lng', ubicacion.lng); f.append('precision', ubicacion.precision); f.append('acepta_terminos', '1');
+      const r = await api('/pedidos', {method: 'POST', form: f});
+      localStorage.setItem('pide_cliente', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), {nombre}))); localStorage.setItem('pide_acepto', '1');
+      guardarCodigo(r.codigo); vaciar(); cerrarOverlay('ovCheckout'); abrirSeguimiento(r.codigo, true); activarAvisosCliente(r.codigo, true);
+    } catch (e) { mostrar('checkoutMsg', e.message); b.disabled = false; b.textContent = TEXTO_BOTON.mesa; }
+    pidiendo = false; return;
+  }
   if (tel.replace(/\D/g, '').length < 7) return mostrar('checkoutMsg', 'Escribe tu número de celular');
   if (dir.length < 5) return mostrar('checkoutMsg', 'Escribe tu dirección o barrio');
   if (!metodoPago) return mostrar('checkoutMsg', 'Elige si pagas en efectivo o por transferencia');
@@ -1461,7 +1527,7 @@ const horaLlegada = o => o.eta_min && o.en_camino_at ? new Date(new Date(o.en_ca
 function lineaTiempo(p) {
   if (p.estado === 'rechazado') return '';
   const n = {pendiente: 0, por_verificar: 0, confirmado: 1, en_camino: 2, entregado: 3}[p.estado] ?? 0;
-  const pasos = [['🧾', 'Recibido'], ['👨‍🍳', p.metodo_pago === 'efectivo' ? 'Aceptado' : 'Pago ok'], p.tipo === 'recoger' ? ['🏪', 'Listo'] : ['🛵', 'En camino'], ['📦', p.tipo === 'recoger' ? 'Recogido' : 'Entregado']];
+  const pasos = p.tipo === 'mesa' ? [['🧾', 'Enviado'], ['👨‍🍳', 'Aceptado'], ['🔥', 'Preparando'], ['🍽️', 'Servido']] : [['🧾', 'Recibido'], ['👨‍🍳', p.metodo_pago === 'efectivo' ? 'Aceptado' : 'Pago ok'], p.tipo === 'recoger' ? ['🏪', 'Listo'] : ['🛵', 'En camino'], ['📦', p.tipo === 'recoger' ? 'Recogido' : 'Entregado']];
   return `<div class="pasos-ped"><div class="barra-ok" style="width:${n * 25.3}%"></div>${pasos.map(([i, t], k) =>
     `<div class="paso ${k <= n ? 'hecho' : ''} ${k === n && n < 3 ? 'actual' : ''}"><div class="bola">${k < n ? '✓' : i}</div>${t}</div>`).join('')}</div>`;
 }
@@ -1470,8 +1536,14 @@ const INFO_RECOGER = {
   en_camino: {txt: 'Listo para recoger 🏪', det: '¡Tu pedido está listo! Pasa a recogerlo al local.'},
   entregado: {txt: 'Recogido', det: 'Recogiste tu pedido. ¡Buen provecho!'}
 };
-const infoPedido = o => (o.tipo === 'recoger' && INFO_RECOGER[o.estado]) || (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
-const lineaPago = o => o.metodo_pago === 'efectivo'
+const INFO_MESA = {
+  pendiente: {txt: 'Enviado a la cocina', det: 'Tu pedido llegó. Esperando que el negocio lo acepte.'},
+  confirmado: {txt: 'En preparación 👨‍🍳', det: 'Están preparando tu pedido. Te lo llevan a la mesa.'},
+  entregado: {txt: 'Servido 🍽️', det: '¡Buen provecho! Pagas al final, cuando pidas la cuenta.'},
+  rechazado: {txt: 'Pedido rechazado', det: 'El negocio no pudo aceptar este pedido.'}
+};
+const infoPedido = o => (o.tipo === 'mesa' && INFO_MESA[o.estado] && (o.estado !== 'entregado' || !o.cuenta_cerrada) && INFO_MESA[o.estado]) || (o.tipo === 'mesa' && o.cuenta_cerrada && {txt: 'Cuenta pagada', det: '¡Gracias por tu visita!'}) || (o.tipo === 'recoger' && INFO_RECOGER[o.estado]) || (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
+const lineaPago = o => o.metodo_pago === 'mesa' ? `<span class="chip-pago" style="background:#DBEAFE;color:#1E40AF">🍽️ Se cobra al cerrar la Mesa ${o.mesa}</span>` : o.metodo_pago === 'efectivo'
   ? `<span class="chip-pago efectivo">💵 Efectivo</span>${o.paga_con ? ` <span style="font-size:13px">paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}</span>` : ''}`
   : '<span class="chip-pago transferencia">📲 Transferencia</span>';
 let codigoActual = null, pollSeguimiento = null, comprobanteReenvio = null;
@@ -1506,13 +1578,14 @@ async function consultarPedido(silencioso) {
       <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
       ${lineaTiempo(p)}
       ${p.estado === 'en_camino' && llega && p.tipo !== 'recoger' ? `<div class="eta">🛵 Llega aproximadamente a las <b>${esc(llega)}</b></div>` : ''}
+      ${p.tipo === 'mesa' ? `<div class="aviso-mesa" style="margin:8px 0">🍽️ <b>Mesa ${p.mesa}</b>${p.cuenta_mesa ? ` · Cuenta de tu mesa hasta ahora: <b>${money(p.cuenta_mesa.t)}</b> (${plural(p.cuenta_mesa.n, 'pedido', 'pedidos')}). Pagas al final.` : ''}</div>` : ''}
       ${p.tipo === 'recoger' && p.local ? `<div class="aviso verde" style="font-size:13px">🏪 <b>Recoges en el local</b>${p.local.direccion ? ': ' + esc(p.local.direccion) : ''}${p.local.lat != null ? ` · <a href="https://www.google.com/maps/dir/?api=1&destination=${p.local.lat},${p.local.lng}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</div>` : ''}
       ${activo ? '<div id="avisosCliente"></div>' : ''}
       <div class="lin">${lineaPago(p)}</div>
-      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>${p.tipo === 'recoger' ? 'Recoge en el local' : 'Domicilio' + kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
+      <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>${p.tipo === 'mesa' ? 'Mesa ' + p.mesa : p.tipo === 'recoger' ? 'Recoge en el local' : 'Domicilio' + kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${p.tipo === 'mesa' ? 'Total de este pedido' : efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
       <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
       ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
-      <a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a></div>`;
+      ${p.tipo === 'mesa' ? '' : `<a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a>`}</div>`;
     if (activo) pintarAvisosCliente(codigo);
   } catch (e) { if (!silencioso) document.getElementById('segResultado').innerHTML = `<div class="aviso rojo">${esc(e.message)}</div>`; }
 }
@@ -1747,12 +1820,13 @@ function hablar(texto, espera = 0) {
 let toastTimer = null;
 function avisarPedidoNuevo(nuevos) {
   campanita();
-  const recoge = nuevos.length === 1 && nuevos[0].tipo === 'recoger';
-  hablar(nuevos.length > 1 ? `Has recibido ${nuevos.length} pedidos nuevos` : recoge ? 'Has recibido un pedido nuevo para recoger' : 'Has recibido un pedido nuevo', 1500);
-  document.getElementById('toastTitulo').textContent = nuevos.length > 1 ? `🛵 ¡Has recibido ${nuevos.length} pedidos nuevos!` : recoge ? '🏪 ¡Has recibido un pedido nuevo para recoger!' : '🛵 ¡Has recibido un pedido nuevo!';
+  const recoge = nuevos.length === 1 && nuevos[0].tipo === 'recoger', mesa = nuevos.length === 1 && nuevos[0].tipo === 'mesa' ? nuevos[0].mesa : null;
+  hablar(nuevos.length > 1 ? `Has recibido ${nuevos.length} pedidos nuevos` : mesa ? `Has recibido un pedido nuevo de la mesa ${mesa}` : recoge ? 'Has recibido un pedido nuevo para recoger' : 'Has recibido un pedido nuevo', 1500);
+  document.getElementById('toastTitulo').textContent = nuevos.length > 1 ? `🛵 ¡Has recibido ${nuevos.length} pedidos nuevos!` : mesa ? `🍽️ ¡Mesa ${mesa}: has recibido un pedido nuevo!` : recoge ? '🏪 ¡Has recibido un pedido nuevo para recoger!' : '🛵 ¡Has recibido un pedido nuevo!';
+  if (nuevos.some(o => o.tipo === 'mesa')) cargarMesas();
   try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
   const o = nuevos[0];
-  const texto = nuevos.length > 1 ? `${nuevos.length} pedidos nuevos` : `${o.cliente_nombre} · ${money(o.total)} · ${o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`;
+  const texto = nuevos.length > 1 ? `${nuevos.length} pedidos nuevos` : `${o.cliente_nombre} · ${money(o.total)} · ${o.metodo_pago === 'mesa' ? 'se cobra al cerrar la mesa' : o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`;
   document.getElementById('toastTexto').textContent = texto;
   document.getElementById('toastPedido').classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => document.getElementById('toastPedido').classList.remove('on'), 20000);
@@ -2168,7 +2242,7 @@ async function renderNegocioPanel(cargarForm) {
   document.getElementById('avisoSinPueblo').classList.toggle('hidden', !!n.pueblo);
   document.getElementById('avisoPendiente').classList.toggle('hidden', n.estado !== 'pendiente');
   ejemploDomicilio();
-  renderProductos(n); renderPedidos(n.pedidos, true);
+  renderProductos(n); renderPedidos(n.pedidos, true); if (n.mesas_activo) cargarMesas();
 }
 let modoDom = 'fijo';
 function modoDomicilio(m) {
@@ -2259,13 +2333,67 @@ async function subirPortada(input) {
 
 // pestañas del panel del negocio
 function irTab(cual) {
-  ['pedidos', 'productos', 'contabilidad', 'negocio'].forEach(t => {
+  ['pedidos', 'productos', 'mesas', 'contabilidad', 'negocio'].forEach(t => {
     document.getElementById('tab' + t.charAt(0).toUpperCase() + t.slice(1)).classList.toggle('hidden', t !== cual);
     const b = document.getElementById('tabBtn' + t.charAt(0).toUpperCase() + t.slice(1));
     b.classList.toggle('act', t === cual); b.setAttribute('aria-selected', t === cual);
   });
   if (cual === 'contabilidad') cargarContabilidad();
+  if (cual === 'mesas') { pintarAjustesMesas(); cargarMesas(); }
   window.scrollTo(0, 0);
+}
+// ---------- negocio: pedidos en mesa ----------
+const enlaceMesa = (n, m) => location.origin + '/' + n.enlace + '?mesa=' + m;
+function pintarAjustesMesas() {
+  const n = datosNegocio; if (!n) return;
+  document.getElementById('msActivo').checked = !!n.mesas_activo;
+  document.getElementById('msCantidad').value = n.mesas_cantidad || '';
+  const cant = n.mesas_activo ? n.mesas_cantidad : 0;
+  document.getElementById('cardQRMesas').classList.toggle('hidden', !cant);
+  document.getElementById('cardCuentas').classList.toggle('hidden', !cant);
+  document.getElementById('qrMesas').innerHTML = Array.from({length: cant}, (_, i) => i + 1).map(m =>
+    `<div class="qr-mesa"><img src="/api/qr.svg?t=${encodeURIComponent(enlaceMesa(n, m))}" alt="Código QR de la mesa ${m}" loading="lazy"><b>Mesa ${m}</b></div>`).join('');
+}
+async function guardarMesas() {
+  const activo = document.getElementById('msActivo').checked, cant = parseInt(document.getElementById('msCantidad').value, 10) || 0;
+  if (activo && !(cant >= 1 && cant <= 100)) return mostrar('msMsg', 'Escribe cuántas mesas tienes (de 1 a 100)');
+  try {
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: {mesas_activo: activo, mesas_cantidad: cant}});
+    await renderNegocioPanel(false); pintarAjustesMesas(); cargarMesas();
+    mostrar('msMsg', activo ? `Listo: ${cant} mesas con su QR. Imprímelos abajo.` : 'Pedidos en mesa desactivados', 'ok');
+  } catch (e) { mostrar('msMsg', e.message); }
+}
+let cuentasMesas = [];
+async function cargarMesas() {
+  if (!datosNegocio || !datosNegocio.mesas_activo) { document.getElementById('badgeMesas').innerHTML = ''; return; }
+  try { cuentasMesas = await api('/mi-negocio/mesas'); } catch (e) { return; }
+  document.getElementById('badgeMesas').innerHTML = cuentasMesas.length ? `<span class="badge-n">${cuentasMesas.length}</span>` : '';
+  const el = document.getElementById('listaCuentas'); if (!el) return;
+  el.innerHTML = cuentasMesas.length ? cuentasMesas.map(c => {
+    const items = {};
+    c.detalle.forEach(d => d.items.forEach(i => { const k = nomItemTxt(i); items[k] = items[k] || {n: k, cant: 0, valor: 0}; items[k].cant += i.cantidad; items[k].valor += i.precio * i.cantidad; }));
+    return `<div class="cuenta-mesa"><div class="cab"><b>🍽️ Mesa ${c.mesa}</b><span class="monto">${money(c.total)}</span></div>
+      <div class="lin" style="font-size:12px;color:#6B7280">${plural(c.pedidos, 'pedido', 'pedidos')} · desde las ${new Date(c.desde).toLocaleTimeString('es-CO', {timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit'})}${c.por_aceptar ? ` · <b style="color:#B45309">${c.por_aceptar} por aceptar</b>` : ''}</div>
+      <div class="resumen">${Object.values(items).map(i => `<div class="l"><span>${i.cant}× ${esc(i.n)}</span><span>${money(i.valor)}</span></div>`).join('')}</div>
+      <div class="acc"><button class="add" onclick="cerrarMesa(${c.mesa}, 'efectivo', ${c.total})">💵 Cobrar en efectivo</button><button class="add" style="background:#2563EB" onclick="cerrarMesa(${c.mesa}, 'transferencia', ${c.total})">📲 Cobrar por transferencia</button></div></div>`;
+  }).join('') : '<p style="color:#888">No hay mesas con cuenta abierta.</p>';
+}
+async function cerrarMesa(mesa, metodo, total) {
+  if (!confirm(`¿Cobrar ${money(total)} de la Mesa ${mesa} ${metodo === 'efectivo' ? 'en efectivo' : 'por transferencia'}? La cuenta queda cerrada y la mesa libre.`)) return;
+  try { const r = await api('/mi-negocio/mesas/' + mesa + '/cerrar', {method: 'POST', body: {metodo}}); avisoCorto(`Mesa ${mesa} cobrada: ${money(r.total)}`); cargarMesas(); actualizarPedidos(true); }
+  catch (e) { alert(e.message); }
+}
+function imprimirQRMesas() {
+  const n = datosNegocio; if (!n || !n.mesas_activo) return;
+  const w = window.open('', '_blank'); if (!w) return alert('Permite las ventanas emergentes para imprimir los QR');
+  const tarjetas = Array.from({length: n.mesas_cantidad}, (_, i) => i + 1).map(m =>
+    `<div class="t"><div class="neg">${esc(n.nombre)}</div><img src="${location.origin}/api/qr.svg?t=${encodeURIComponent(enlaceMesa(n, m))}"><div class="m">MESA ${m}</div><div class="p">Escanea, pide desde tu celular y paga al final</div><div class="b">PideYa · pidedificil.online</div></div>`).join('');
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>QR de las mesas · ${esc(n.nombre)}</title><style>
+    body{font-family:system-ui,sans-serif;margin:0;padding:10mm}.g{display:grid;grid-template-columns:repeat(2,1fr);gap:8mm}
+    .t{border:2px dashed #999;border-radius:6mm;padding:6mm;text-align:center;break-inside:avoid}.neg{font-weight:800;font-size:18pt}
+    img{width:60mm;height:60mm;margin:3mm auto;display:block}.m{font-size:28pt;font-weight:900}.p{font-size:11pt;margin-top:2mm}.b{font-size:9pt;color:#555;margin-top:3mm}
+    @media print{body{padding:0}}</style></head><body><div class="g">${tarjetas}</div><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
 }
 // negocio: contabilidad
 let periodoConta = 'hoy';
@@ -2348,11 +2476,11 @@ function htmlComanda(o, modo, papel) {
     <div class="c g">COMANDA</div><div class="c">${esc(d.negocio)}</div>
     <div class="lin"></div><div class="c m">Pedido ${esc(o.codigo)}</div><div class="c">${esc(fechaHora(o.creado))}</div>
     <div class="lin"></div>${items}${nota}
-    <div class="lin"></div><div>Para: <b>${esc(o.cliente_nombre)}</b></div><div><b>${o.tipo === 'recoger' ? 'RECOGE EN EL LOCAL' : 'DOMICILIO'}</b>${d.llega && o.tipo !== 'recoger' ? ' · llega ~' + esc(d.llega) : ''}</div></div>`;
+    <div class="lin"></div><div>Para: <b>${esc(o.cliente_nombre)}</b></div><div><b>${o.tipo === 'mesa' ? 'MESA ' + o.mesa : o.tipo === 'recoger' ? 'RECOGE EN EL LOCAL' : 'DOMICILIO'}</b>${d.llega && o.tipo === 'domicilio' ? ' · llega ~' + esc(d.llega) : ''}</div></div>`;
   return `<div class="ticket p${papel}">
     <div class="c m">${esc(d.negocio)}</div><div class="c">Pedido ${esc(o.codigo)} · ${esc(fechaHora(o.creado))}</div>
     <div class="lin"></div>
-    <div><b>Cliente:</b> ${esc(o.cliente_nombre)}</div><div><b>Cel:</b> ${esc(o.cliente_tel)}</div><div><b>${o.tipo === 'recoger' ? 'RECOGE EN EL LOCAL' : 'Dir: ' + esc(o.cliente_dir)}</b></div>
+    <div><b>Cliente:</b> ${esc(o.cliente_nombre)}</div><div><b>Cel:</b> ${esc(o.cliente_tel)}</div><div><b>${o.tipo === 'mesa' ? 'MESA ' + o.mesa : o.tipo === 'recoger' ? 'RECOGE EN EL LOCAL' : 'Dir: ' + esc(o.cliente_dir)}</b></div>
     <div class="lin"></div>${items}${nota}
     <div class="lin"></div>
     <div class="fila-t"><span>Productos</span><span>${money(d.productos)}</span></div>
@@ -2367,7 +2495,7 @@ function textoComanda(o, modo) {
     L.push('*COMANDA · ' + d.negocio + '*', 'Pedido *' + o.codigo + '* · ' + fechaHora(o.creado), '');
     o.items.forEach(i => { L.push('*' + i.cantidad + ' x ' + i.nombre + '*'); if (adicTexto(i)) L.push('   + ' + adicTexto(i)); });
     if (o.notas) L.push('', '⚠️ NOTA: ' + o.notas);
-    L.push('', 'Para: ' + o.cliente_nombre + (o.tipo === 'recoger' ? ' · *RECOGE EN EL LOCAL*' : ''));
+    L.push('', 'Para: ' + o.cliente_nombre + (o.tipo === 'mesa' ? ' · *MESA ' + o.mesa + '*' : o.tipo === 'recoger' ? ' · *RECOGE EN EL LOCAL*' : ''));
   } else {
     L.push('*' + d.negocio + '* · Pedido *' + o.codigo + '*', fechaHora(o.creado), '',
       '👤 ' + o.cliente_nombre, '📞 ' + o.cliente_tel, o.tipo === 'recoger' ? '🏪 *RECOGE EN EL LOCAL*' : '📍 ' + o.cliente_dir);
@@ -2429,26 +2557,27 @@ function renderPedidos(pedidos, primera) {
     const tel = String(o.cliente_tel || '').replace(/\D/g, '');
     return cab + `<div class="pedido ${esNuevo(o) ? 'alerta' : ''}"><div class="cab"><b>Pedido ${esc(o.codigo)}</b><span class="pill-estado pe-${esc(o.estado)}">${esc(info.txt)}</span></div>
       <div class="lin" style="font-size:12px;color:#888">${fechaCorta(o.creado)}</div>
-      <div class="lin"><b>${esc(o.cliente_nombre)}</b> · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a></div>
-      ${o.tipo === 'recoger' ? '<div class="lin"><span class="chip-recoger">🏪 RECOGE EN EL LOCAL</span></div>' : `<div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>`}
+      <div class="lin"><b>${esc(o.cliente_nombre)}</b>${tel ? ` · <a href="tel:${esc(tel)}">${esc(o.cliente_tel)}</a>` : ''}</div>
+      ${o.tipo === 'mesa' ? `<div class="lin"><span class="chip-mesa">🍽️ MESA ${o.mesa}</span></div>` : o.tipo === 'recoger' ? '<div class="lin"><span class="chip-recoger">🏪 RECOGE EN EL LOCAL</span></div>' : `<div class="lin">📍 ${esc(o.cliente_dir)}${o.lat != null ? ` · <a href="https://www.google.com/maps?q=${o.lat},${o.lng}" target="_blank" rel="noopener">Ver en el mapa</a>` : ''}</div>`}
       <div class="lin">${lineaPago(o)}</div>${o.notas ? `<div class="lin">📝 ${esc(o.notas)}</div>` : ''}
       ${o.estado === 'en_camino' ? (o.tipo === 'recoger' ? '<div class="lin" style="color:#5B21B6;font-weight:600">🏪 Listo: esperando que el cliente lo recoja</div>' : `<div class="lin" style="color:#5B21B6;font-weight:600">🛵 En camino${horaLlegada(o) ? ' · llega ~' + esc(horaLlegada(o)) : ''}</div>`) : ''}
-      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}${o.tipo === 'recoger' ? '' : `<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div>`}</div>
-      <div class="monto">${o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
+      <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}${o.tipo !== 'domicilio' ? '' : `<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div>`}</div>
+      <div class="monto">${o.tipo === 'mesa' && !o.cuenta_cerrada ? 'Se suma a la cuenta de la mesa: ' : o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
       ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
         <button class="pill" onclick="abrirComanda(${o.id})">🖨️ Comanda</button>
         ${o.tiene_comprobante ? `<button class="pill" onclick="verComprobante(${o.id})">🧾 Ver comprobante</button>` : ''}
-        <a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>
+        ${tel ? `<a class="pill" href="https://wa.me/${esc(/^57/.test(tel) ? tel : '57' + tel)}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
         ${o.estado === 'por_verificar' ? `<button class="add" onclick="confirmarPago(${o.id}, ${o.total})">✓ Confirmar pago</button><button class="btn-rojo" onclick="rechazarPago(${o.id})">✕ Rechazar</button>` : ''}
         ${o.estado === 'pendiente' ? `<button class="add" onclick="aceptarPedido(${o.id})">✓ Aceptar pedido</button><button class="btn-rojo" onclick="rechazarPedido(${o.id})">✕ Rechazar</button>` : ''}
-        ${o.estado === 'confirmado' ? (o.tipo === 'recoger' ? `<button class="add" style="background:#5B21B6" onclick="marcarListo(${o.id})">🏪 Listo para recoger</button><button class="add" onclick="marcarEntregado(${o.id}, true)">📦 Ya lo recogió</button>` : `<button class="add" style="background:#5B21B6" onclick="marcarEnCamino(${o.id})">🛵 En camino</button><button class="add" onclick="marcarEntregado(${o.id})">📦 Entregado</button>`) : ''}
+        ${o.estado === 'confirmado' && o.tipo === 'mesa' ? `<button class="add" onclick="marcarServido(${o.id}, ${o.mesa})">🍽️ Servido en la mesa</button>` : ''}
+        ${o.estado === 'confirmado' && o.tipo !== 'mesa' ? (o.tipo === 'recoger' ? `<button class="add" style="background:#5B21B6" onclick="marcarListo(${o.id})">🏪 Listo para recoger</button><button class="add" onclick="marcarEntregado(${o.id}, true)">📦 Ya lo recogió</button>` : `<button class="add" style="background:#5B21B6" onclick="marcarEnCamino(${o.id})">🛵 En camino</button><button class="add" onclick="marcarEntregado(${o.id})">📦 Entregado</button>`) : ''}
         ${o.estado === 'en_camino' ? `<button class="add" onclick="marcarEntregado(${o.id}, ${o.tipo === 'recoger'})">📦 ${o.tipo === 'recoger' ? 'Ya lo recogió' : 'Marcar entregado'}</button>` : ''}
       </div></div>`;
   }).join('') : '<p style="color:#888">Todavía no hay pedidos. Cuando un cliente pague, aparecerá aquí.</p>';
 }
 async function actualizarPedidos(silencioso) {
-  try { const n = await api('/mi-negocio'); datosNegocio = n; renderPedidos(n.pedidos); }
+  try { const n = await api('/mi-negocio'); datosNegocio = n; renderPedidos(n.pedidos); if (n.mesas_activo) cargarMesas(); }
   catch (e) { if (!token) { cerrarSesion(); mostrar('loginMsg', 'Tu sesión venció. Entra de nuevo.'); } else if (!silencioso) alert(e.message); }
 }
 async function verComprobante(id) {
@@ -2483,6 +2612,7 @@ async function confirmarEnCamino(min) {
   pedidoEnCamino = null; await actualizarPedidos();
 }
 function marcarEntregado(id, recoge) { if (confirm(recoge ? '¿El cliente ya recogió este pedido?' : '¿Marcar este pedido como entregado?')) cambiarEstadoPedido(id, 'entregado'); }
+function marcarServido(id, mesa) { if (confirm('¿Ya le llevaste este pedido a la Mesa ' + mesa + '?')) cambiarEstadoPedido(id, 'entregado'); }
 function marcarListo(id) { if (confirm('¿El pedido ya está listo? Le avisamos al cliente que pase a recogerlo.')) cambiarEstadoPedido(id, 'en_camino'); }
 
 // negocio: productos

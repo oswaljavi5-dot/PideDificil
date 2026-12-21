@@ -92,7 +92,12 @@ async function iniciarDB() {
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS recoger BOOLEAN NOT NULL DEFAULT false;
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS recoger_efectivo BOOLEAN NOT NULL DEFAULT true;
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS direccion TEXT NOT NULL DEFAULT '';
-           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'domicilio';`);
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'domicilio';
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS mesas_activo BOOLEAN NOT NULL DEFAULT false;
+           ALTER TABLE negocios ADD COLUMN IF NOT EXISTS mesas_cantidad INT NOT NULL DEFAULT 0;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS mesa INT;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cuenta_cerrada BOOLEAN NOT NULL DEFAULT false;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cerrado_at TIMESTAMPTZ;`);
   // Visitas anónimas: un número al azar del navegador, sin IP ni datos personales
   await q(`CREATE TABLE IF NOT EXISTS visitas (dia DATE NOT NULL, visitante TEXT NOT NULL, pueblo_id INT, vistas INT NOT NULL DEFAULT 1, PRIMARY KEY (dia, visitante));
            CREATE INDEX IF NOT EXISTS visitas_visitante ON visitas(visitante, dia);
@@ -455,7 +460,7 @@ app.get('/api/negocios', h(async (req, res) => {
   res.json(ns.rows.map(n => ({
     id: n.id, nombre: n.nombre, categoria: n.categoria, whatsapp: n.whatsapp, domicilio: n.domicilio, pueblo_id: n.pueblo_id,
     por_km: n.lat != null ? n.por_km : 0, lat: n.lat, lng: n.lng, enlace: n.enlace,
-    recoger: n.recoger, recoger_efectivo: n.recoger_efectivo, direccion: n.direccion,
+    recoger: n.recoger, recoger_efectivo: n.recoger_efectivo, direccion: n.direccion, mesas: n.mesas_activo ? n.mesas_cantidad : 0,
     horario: n.horario, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
     productos: ps.rows.filter(p => p.negocio_id === n.id).map(productoPublico)
   })));
@@ -519,16 +524,17 @@ app.post('/api/registro', conArchivo('img'), h(async (req, res) => {
 app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   limitar('pedido:' + req.ip, 60, 60 * 60e3);
   const negocioId = entero(req.body.negocio_id);
-  const tipo = req.body.tipo === 'recoger' ? 'recoger' : 'domicilio';
+  const tipo = ['recoger', 'mesa'].includes(req.body.tipo) ? req.body.tipo : 'domicilio';
+  const mesa = tipo === 'mesa' ? entero(req.body.mesa) : null;
   const nombre = texto(req.body.nombre, 60), tel = texto(req.body.telefono, 20), notas = texto(req.body.notas, 200);
-  const dir = tipo === 'recoger' ? 'Recoge en el local' : texto(req.body.direccion, 160);
+  const dir = tipo === 'recoger' ? 'Recoge en el local' : tipo === 'mesa' ? 'Mesa ' + mesa : texto(req.body.direccion, 160);
   if (nombre.length < 2) err('Escribe tu nombre');
-  if (tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
+  if (tipo !== 'mesa' && tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
   if (dir.length < 5) err('Escribe tu dirección o barrio');
   const lat = parseFloat(req.body.lat), lng = parseFloat(req.body.lng), precision = parseFloat(req.body.precision) || 0;
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos tu ubicación para recibir el pedido. Activa la ubicación y vuelve a intentar.');
   if (req.body.acepta_terminos !== '1') err('Para pedir debes aceptar la política de privacidad y los términos');
-  const metodo = req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';
+  const metodo = tipo === 'mesa' ? 'mesa' : req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';   // en mesa se paga al cerrar la cuenta
   if (metodo === 'transferencia' && !req.file) err('Sube la captura de pantalla de tu pago');
   let pedidos;
   try { pedidos = JSON.parse(req.body.items || '[]'); } catch { err('El pedido llegó dañado. Intenta de nuevo.'); }
@@ -543,6 +549,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > pueblo.radio_km) err('No puedes hacer pedidos desde tu ubicación. ' + n.nombre + ' solo recibe pedidos dentro de ' + pueblo.nombre + '.', 403);
   if (metodo === 'transferencia' && !n.qr_id) err('Este negocio solo recibe pago en efectivo por ahora');
   if (tipo === 'recoger' && !n.recoger) err(n.nombre + ' no tiene recogida en el local. Elige domicilio.');
+  if (tipo === 'mesa' && (!n.mesas_activo || !(mesa >= 1 && mesa <= n.mesas_cantidad))) err(n.nombre + ' no tiene esa mesa para pedidos. Pídele al mesero que te ayude.');
   if (tipo === 'recoger' && metodo === 'efectivo' && !n.recoger_efectivo) err('Para recoger en ' + n.nombre + ' debes pagar por transferencia.');
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
@@ -561,7 +568,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
     if (previo) previo.cantidad += cant;
     else items.push(ads.length ? { id: p.id, nombre: p.nombre, precio: unidad, base: p.precio, adicionales: ads, cantidad: cant } : { id: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant });
   }
-  const dom = tipo === 'recoger' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
+  const dom = tipo !== 'domicilio' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
   let pagaCon = null;
   if (metodo === 'efectivo' && String(req.body.paga_con || '').trim()) {
@@ -580,12 +587,12 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17)`,
-      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'efectivo' ? 'pendiente' : 'por_verificar', lat, lng, dom.km, tipo]);
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo, mesa)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17, $18)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'transferencia' ? 'por_verificar' : 'pendiente', lat, lng, dom.km, tipo, mesa]);
     await cli.query('COMMIT');
     res.json({ codigo });
-    enviarPush(n.id, { titulo: tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
+    enviarPush(n.id, { titulo: tipo === 'mesa' ? `🍽️ Mesa ${mesa}: has recibido un pedido nuevo` : tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${tipo === 'mesa' ? 'Se cobra al cerrar la mesa' : metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
 }));
@@ -599,7 +606,10 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
     items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad, adicionales: i.adicionales || [] })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con,
     eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado, tipo: p.tipo,
-    local: p.tipo === 'recoger' ? { direccion: p.negocio_dir, lat: p.negocio_lat, lng: p.negocio_lng } : null });
+    local: p.tipo === 'recoger' ? { direccion: p.negocio_dir, lat: p.negocio_lat, lng: p.negocio_lng } : null,
+    mesa: p.mesa, cuenta_cerrada: p.cuenta_cerrada,
+    cuenta_mesa: p.tipo === 'mesa' && !p.cuenta_cerrada ? (await q(`SELECT COALESCE(SUM(total),0)::int AS t, count(*)::int AS n FROM pedidos
+      WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada AND estado<>'rechazado'`, [p.negocio_id, p.mesa])).rows[0] : null });
 }));
 // El cliente pide que le avisemos los cambios de su pedido
 app.post('/api/pedidos/:codigo/push', h(async (req, res) => {
@@ -904,11 +914,11 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     id: n.id, nombre: n.nombre, usuario: n.usuario, whatsapp: n.whatsapp, categoria: n.categoria, enlace: n.enlace, estado: n.estado,
     pueblo: n.pueblo_id ? puebloPublico((await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0]) : null,
     horario: Object.assign({}, HORARIO_DEFECTO, n.horario), domicilio: n.domicilio, por_km: n.por_km, lat: n.lat, lng: n.lng, img: urlImg(n.img_id), qr: urlImg(n.qr_id),
-    recoger: n.recoger, recoger_efectivo: n.recoger_efectivo, direccion: n.direccion,
+    recoger: n.recoger, recoger_efectivo: n.recoger_efectivo, direccion: n.direccion, mesas: n.mesas_activo ? n.mesas_cantidad : 0, mesas_activo: n.mesas_activo, mesas_cantidad: n.mesas_cantidad,
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, mesa: o.mesa, cuenta_cerrada: o.cuenta_cerrada, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at }))
   });
 }));
 
@@ -918,6 +928,11 @@ app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
   const hor = Object.assign({}, HORARIO_DEFECTO, r.rows[0].horario);
   let { domicilio, por_km: porKm, lat, lng, recoger, recoger_efectivo: recogerEf, direccion } = r.rows[0];
   if ('recoger' in b) recoger = !!b.recoger;
+  if ('mesas_activo' in b || 'mesas_cantidad' in b) {
+    const cant = entero(b.mesas_cantidad);
+    if (b.mesas_activo && !(cant >= 1 && cant <= 100)) err('Escribe cuántas mesas tienes (de 1 a 100)');
+    await q('UPDATE negocios SET mesas_activo=$1, mesas_cantidad=$2 WHERE id=$3', [!!b.mesas_activo, cant >= 1 && cant <= 100 ? cant : 0, req.negocioId]);
+  }
   if ('recoger_efectivo' in b) recogerEf = !!b.recoger_efectivo;
   if (b.direccion !== undefined) direccion = texto(b.direccion, 120);
   if (recoger && direccion.length < 4) err('Escribe la dirección del local para que los clientes sepan dónde recoger');
@@ -973,6 +988,29 @@ app.get('/api/mi-negocio/pedidos/:id/comprobante', soloNegocio, h(async (req, re
 }));
 
 const TRANSICIONES = { pendiente: ['confirmado', 'rechazado'], por_verificar: ['confirmado', 'rechazado'], confirmado: ['en_camino', 'entregado'], en_camino: ['entregado'], rechazado: [], entregado: [] };
+// Mesas: cuentas abiertas (pedidos en mesa sin cobrar)
+app.get('/api/mi-negocio/mesas', soloNegocio, h(async (req, res) => {
+  const r = await q(`SELECT mesa, count(*)::int AS pedidos, COALESCE(SUM(total),0)::int AS total, min(creado) AS desde,
+      count(*) FILTER (WHERE estado='pendiente')::int AS por_aceptar, json_agg(json_build_object('items', items, 'nombre', cliente_nombre) ORDER BY creado) AS detalle
+    FROM pedidos WHERE negocio_id=$1 AND tipo='mesa' AND NOT cuenta_cerrada AND estado<>'rechazado' GROUP BY mesa ORDER BY mesa`, [req.negocioId]);
+  res.json(r.rows);
+}));
+app.post('/api/mi-negocio/mesas/:mesa/cerrar', soloNegocio, h(async (req, res) => {
+  const metodo = req.body.metodo === 'transferencia' ? 'transferencia' : req.body.metodo === 'efectivo' ? 'efectivo' : null;
+  if (!metodo) err('Elige cómo pagó la mesa');
+  const r = await q(`UPDATE pedidos SET cuenta_cerrada=true, cerrado_at=now(), metodo_pago=$3, actualizado=now(),
+      estado = CASE WHEN estado='rechazado' THEN estado ELSE 'entregado' END
+    WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada RETURNING total, estado`, [req.negocioId, entero(req.params.mesa), metodo]);
+  if (!r.rowCount) err('Esa mesa no tiene una cuenta abierta');
+  res.json({ ok: true, total: r.rows.filter(x => x.estado !== 'rechazado').reduce((a, x) => a + x.total, 0) });
+}));
+// Código QR (SVG) para las mesas: solo de enlaces de esta página
+app.get('/api/qr.svg', h(async (req, res) => {
+  const t = String(req.query.t || '');
+  if (t.length > 200 || !/^https?:\/\/[^\s]+$/.test(t)) err('Enlace no válido');
+  const svg = await require('qrcode').toString(t, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  res.set('Content-Type', 'image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(svg);
+}));
 app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) => {
   const nuevo = String(req.body.estado || ''), motivo = texto(req.body.motivo, 200);
   const r = await q(`SELECT p.id, p.estado, p.codigo, p.metodo_pago, p.tipo, n.nombre AS negocio, n.direccion FROM pedidos p JOIN negocios n ON n.id=p.negocio_id
@@ -980,6 +1018,7 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   const o = r.rows[0];
   if (!o) err('Ese pedido no existe', 404);
   if (!(TRANSICIONES[o.estado] || []).includes(nuevo)) err('Este pedido ya cambió de estado. Actualiza la lista.');
+  if (o.tipo === 'mesa' && nuevo === 'en_camino') err('Los pedidos en mesa se marcan como servidos');
   if (nuevo === 'rechazado' && !motivo) err('Escribe el motivo del rechazo');
   let eta = null;
   if (nuevo === 'en_camino') { eta = entero(req.body.eta_min); if (!(eta >= 1 && eta <= 180)) eta = null; }
@@ -990,11 +1029,11 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
   res.json({ ok: true });
   // Aviso al cliente
   const AVISOS = {
-    confirmado: o.metodo_pago === 'efectivo' ? ['✅ Pedido aceptado', `${o.negocio} aceptó tu pedido y lo está preparando.`]
+    confirmado: o.metodo_pago !== 'transferencia' ? ['✅ Pedido aceptado', `${o.negocio} aceptó tu pedido y lo está preparando.`]
                                              : ['✅ Pago confirmado', `${o.negocio} recibió tu pago y está preparando tu pedido.`],
     en_camino: o.tipo === 'recoger' ? ['🏪 Tu pedido está listo', `Ya puedes recogerlo en ${o.negocio}${o.direccion ? ' (' + o.direccion + ')' : ''}.${o.metodo_pago === 'efectivo' ? ' Lleva el efectivo.' : ''}`] : ['🛵 Tu pedido va en camino', eta ? `Llega en unos ${eta} minutos. ${o.metodo_pago === 'efectivo' ? 'Ten listo el efectivo.' : ''}`.trim() : 'Ya salió de ' + o.negocio + '.'],
-    entregado: [o.tipo === 'recoger' ? '📦 Pedido recogido' : '📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideYa.'],
-    rechazado: [o.metodo_pago === 'efectivo' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
+    entregado: o.tipo === 'mesa' ? ['🍽️ ¡Tu pedido va para tu mesa!', '¡Buen provecho! Pagas al final, cuando pidas la cuenta.'] : [o.tipo === 'recoger' ? '📦 Pedido recogido' : '📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideYa.'],
+    rechazado: [o.metodo_pago !== 'transferencia' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
   };
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
 }));
