@@ -143,6 +143,26 @@ async function iniciarDB() {
 
 // Productos que el admin pidió cargar una sola vez (no se repiten aunque luego se borren)
 const CARGAS = [
+  { clave: 'carga_gordita_menu', negocio: 'La gordita del sazón', productos: [
+    { nombre: 'Sancocho', precio: 15000, seccion: 'Sopas', img: 'gordita_sancocho.jpg', descripcion: 'Sancocho tradicional servido con su acompañamiento.' },
+    { nombre: 'Pollo frito', precio: 15000, seccion: 'Fritos', img: 'gordita_pollo_frito.jpg', descripcion: 'Presa de pollo frito, crocante por fuera y jugoso por dentro.' },
+    { nombre: 'Pescado frito (mediano)', precio: 20000, seccion: 'Fritos', img: 'gordita_pescado.jpg', descripcion: 'Pescado frito entero, tamaño mediano.' },
+    { nombre: 'Pescado frito (grande)', precio: 25000, seccion: 'Fritos', img: 'gordita_pescado.jpg', descripcion: 'Pescado frito entero, tamaño grande.' },
+    { nombre: 'Chicharrón', precio: 15000, seccion: 'Fritos', img: 'gordita_chicharron.jpg', descripcion: 'Chicharrón de cerdo bien tostadito.' },
+    { nombre: 'Cerdo asado', precio: 15000, seccion: 'Asados', img: 'gordita_cerdo_asado.jpg', descripcion: 'Carne de cerdo asada a la brasa.' },
+    { nombre: 'Carne asada', precio: 15000, seccion: 'Asados', img: 'gordita_carne_asada.jpg', descripcion: 'Carne de res asada.' },
+    { nombre: 'Pechuga asada', precio: 15000, seccion: 'Asados', img: 'gordita_pechuga.jpg', descripcion: 'Pechuga de pollo asada.' },
+    { nombre: 'Lengua en salsa', precio: 15000, seccion: 'En salsa', img: 'gordita_lengua.jpg', descripcion: 'Lengua de res en salsa criolla.' },
+    { nombre: 'Muchacho en salsa', precio: 15000, seccion: 'En salsa', img: 'gordita_muchacho.jpg', descripcion: 'Muchacho de res en salsa.' },
+    { nombre: 'Costilla de cerdo en salsa BBQ', precio: 15000, seccion: 'En salsa', img: 'gordita_costilla.jpg', descripcion: 'Costilla de cerdo bañada en salsa BBQ.' },
+    { nombre: 'Carne desmechada', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_desmechada.jpg', descripcion: 'Carne de res desmechada en hogao.' },
+    { nombre: 'Carne molida', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_molida.jpg', descripcion: 'Carne molida guisada.' },
+    { nombre: 'Conejo desmechado', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_conejo.jpg', descripcion: 'Conejo desmechado y guisado.' },
+    { nombre: 'Carne guisada', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_carne_guisada.jpg', descripcion: 'Carne de res guisada.' },
+    { nombre: 'Cerdo guisado', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_cerdo_guisado.jpg', descripcion: 'Carne de cerdo guisada.' },
+    { nombre: 'Mondongo guisado', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_mondongo.jpg', descripcion: 'Mondongo guisado.' },
+    { nombre: 'Gallina guisada', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_gallina.jpg', descripcion: 'Gallina criolla guisada.' },
+  ] },
   { clave: 'carga_kami_maracumango', negocio: 'Paletas Kami', productos: [{ nombre: 'Maracumango', precio: 2000, descripcion: 'Paleta artesanal de maracuyá y mango', seccion: '' }] },
   { clave: 'carga_charlotte_menu', negocio: 'Charlotte Restaurante', productos: [
     { nombre: 'Hamburguesa sencilla', precio: 15000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
@@ -185,6 +205,8 @@ async function cargasUnicas() {
       for (const pr of c.productos) {
         const ya = await q('SELECT 1 FROM productos WHERE negocio_id=$1 AND lower(nombre)=lower($2)', [n[0].id, pr.nombre]);
         if (ya.rowCount) continue;
+        if (pr.seccion && !(await q('SELECT 1 FROM categorias_producto WHERE lower(nombre)=lower($1)', [pr.seccion])).rowCount)
+          await q('INSERT INTO categorias_producto (nombre, orden) VALUES ($1, (SELECT COALESCE(max(orden),0)+1 FROM categorias_producto))', [pr.seccion]);
         let imgId = null;
         if (pr.img) {   // cada producto lleva su propia copia de la foto, para que el negocio pueda cambiarla sin afectar a los demás
           fotos[pr.img] = fotos[pr.img] || require('fs').readFileSync(require('path').join(__dirname, 'semillas', pr.img));
