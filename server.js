@@ -575,6 +575,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
   const items = await armarItems(n, pedidos);
+  const masMesa = tipo === 'mesa' && (await q(`SELECT 1 FROM pedidos WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada AND estado<>'rechazado' LIMIT 1`, [n.id, mesa])).rowCount > 0;
   const dom = tipo !== 'domicilio' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
   let pagaCon = null;
@@ -599,7 +600,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'transferencia' ? 'por_verificar' : 'pendiente', lat, lng, dom.km, tipo, mesa]);
     await cli.query('COMMIT');
     res.json({ codigo });
-    enviarPush(n.id, { titulo: tipo === 'mesa' ? `🍽️ Mesa ${mesa}: has recibido un pedido nuevo` : tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${tipo === 'mesa' ? 'Se cobra al cerrar la mesa' : metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
+    enviarPush(n.id, { titulo: tipo === 'mesa' ? (masMesa ? `🍽️ La mesa ${mesa} pidió algo más` : `🍽️ Mesa ${mesa}: has recibido un pedido nuevo`) : tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${tipo === 'mesa' ? 'Se cobra al cerrar la mesa' : metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
 }));
@@ -607,7 +608,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
 app.get('/api/pedidos/:codigo', h(async (req, res) => {
   limitar('seguir:' + req.ip, 3000, 60 * 60e3);
   const codigo = texto(req.params.codigo, 10).toUpperCase();
-  const r = await q(`SELECT p.*, n.nombre AS negocio, n.whatsapp, n.direccion AS negocio_dir, n.lat AS negocio_lat, n.lng AS negocio_lng FROM pedidos p JOIN negocios n ON n.id=p.negocio_id WHERE p.codigo=$1`, [codigo]);
+  const r = await q(`SELECT p.*, n.nombre AS negocio, n.whatsapp, n.enlace AS negocio_enlace, n.mesas_activo, n.mesas_cantidad, n.direccion AS negocio_dir, n.lat AS negocio_lat, n.lng AS negocio_lng FROM pedidos p JOIN negocios n ON n.id=p.negocio_id WHERE p.codigo=$1`, [codigo]);
   const p = r.rows[0];
   if (!p) err('No encontramos un pedido con ese código. Revisa que esté bien escrito.', 404);
   res.json({ codigo: p.codigo, negocio: p.negocio, whatsapp: p.whatsapp, estado: p.estado, creado: p.creado,
@@ -615,7 +616,8 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
     eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado, tipo: p.tipo,
     local: p.tipo === 'recoger' ? { direccion: p.negocio_dir, lat: p.negocio_lat, lng: p.negocio_lng } : null,
     mesa: p.mesa, cuenta_cerrada: p.cuenta_cerrada,
-    cuenta_mesa: p.tipo === 'mesa' && !p.cuenta_cerrada ? (await q(`SELECT COALESCE(SUM(total),0)::int AS t, count(*)::int AS n FROM pedidos
+    enlace: p.negocio_enlace, mesa_abierta: p.tipo === 'mesa' && !p.cuenta_cerrada && p.mesas_activo && p.mesa <= p.mesas_cantidad,
+    cuenta_mesa: p.tipo === 'mesa' && !p.cuenta_cerrada ? (await q(`SELECT COALESCE(SUM(total),0)::int AS t, count(*)::int AS n, COALESCE(json_agg(items ORDER BY creado), '[]') AS items FROM pedidos
       WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada AND estado<>'rechazado'`, [p.negocio_id, p.mesa])).rows[0] : null });
 }));
 // El cliente pide que le avisemos los cambios de su pedido

@@ -1559,6 +1559,23 @@ const INFO_EFECTIVO = {
   en_camino: {txt:'En camino 🛵', det:'Tu pedido ya salió y va en camino. Ten listo el efectivo.'}
 };
 const horaLlegada = o => o.eta_min && o.en_camino_at ? new Date(new Date(o.en_camino_at).getTime() + o.eta_min * 60000).toLocaleTimeString('es-CO', {timeZone: 'America/Bogota', hour: 'numeric', minute: '2-digit'}) : '';
+// Cuenta de la mesa en el seguimiento: todo lo pedido y el botón para pedir algo más
+function cuentaMesaHtml(p) {
+  if (!p.cuenta_mesa) return `<div class="aviso-mesa" style="margin:8px 0">🍽️ <b>Mesa ${p.mesa}</b>${p.cuenta_cerrada ? ' · Cuenta pagada. ¡Gracias por tu visita!' : ''}</div>`;
+  const items = {};
+  (p.cuenta_mesa.items || []).forEach(lista => lista.forEach(i => { const k = nomItemTxt(i); items[k] = items[k] || {n: k, cant: 0, valor: 0}; items[k].cant += i.cantidad; items[k].valor += i.precio * i.cantidad; }));
+  return `<div class="aviso-mesa" style="margin:8px 0"><b>🧾 Cuenta de la Mesa ${p.mesa}</b> · ${plural(p.cuenta_mesa.n, 'pedido', 'pedidos')}
+    <div style="margin-top:6px">${Object.values(items).map(i => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span>${i.cant}× ${esc(i.n)}</span><span>${money(i.valor)}</span></div>`).join('')}</div>
+    <div style="display:flex;justify-content:space-between;font-weight:800;border-top:1px solid #93C5FD;margin-top:6px;padding-top:6px"><span>Total hasta ahora</span><span>${money(p.cuenta_mesa.t)}</span></div>
+    <div style="font-size:12px;margin-top:4px">Pagas todo al final, cuando pidas la cuenta.</div></div>
+    ${p.mesa_abierta && p.enlace ? `<button class="btn-naranja" onclick="pedirMasMesa('${esc(p.enlace)}', ${p.mesa})">➕ Pedir algo más para la Mesa ${p.mesa}</button>` : ''}`;
+}
+function pedirMasMesa(enlace, mesa) {
+  mesaModo = {enlace, mesa}; try { sessionStorage.setItem('pide_mesa', JSON.stringify(mesaModo)); } catch (e) {}
+  cerrarSeguimiento();
+  const n = negocioPorEnlace(enlace);
+  if (n) abrirNegocio(n.id); else location.href = '/' + enlace + '?mesa=' + mesa;
+}
 function lineaTiempo(p) {
   if (p.estado === 'rechazado') return '';
   const n = {pendiente: 0, por_verificar: 0, confirmado: 1, en_camino: 2, entregado: 3}[p.estado] ?? 0;
@@ -1613,7 +1630,7 @@ async function consultarPedido(silencioso) {
       <div class="lin" style="font-size:12px;color:#888">Pedido ${esc(p.codigo)} · ${fechaCorta(p.creado)}</div>
       ${lineaTiempo(p)}
       ${p.estado === 'en_camino' && llega && p.tipo !== 'recoger' ? `<div class="eta">🛵 Llega aproximadamente a las <b>${esc(llega)}</b></div>` : ''}
-      ${p.tipo === 'mesa' ? `<div class="aviso-mesa" style="margin:8px 0">🍽️ <b>Mesa ${p.mesa}</b>${p.cuenta_mesa ? ` · Cuenta de tu mesa hasta ahora: <b>${money(p.cuenta_mesa.t)}</b> (${plural(p.cuenta_mesa.n, 'pedido', 'pedidos')}). Pagas al final.` : ''}</div>` : ''}
+      ${p.tipo === 'mesa' ? cuentaMesaHtml(p) : ''}
       ${p.tipo === 'recoger' && p.local ? `<div class="aviso verde" style="font-size:13px">🏪 <b>Recoges en el local</b>${p.local.direccion ? ': ' + esc(p.local.direccion) : ''}${p.local.lat != null ? ` · <a href="https://www.google.com/maps/dir/?api=1&destination=${p.local.lat},${p.local.lng}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}</div>` : ''}
       ${activo ? '<div id="avisosCliente"></div>' : ''}
       <div class="lin">${lineaPago(p)}</div>
@@ -1856,8 +1873,9 @@ let toastTimer = null;
 function avisarPedidoNuevo(nuevos) {
   campanita();
   const recoge = nuevos.length === 1 && nuevos[0].tipo === 'recoger', mesa = nuevos.length === 1 && nuevos[0].tipo === 'mesa' ? nuevos[0].mesa : null;
-  hablar(nuevos.length > 1 ? `Has recibido ${nuevos.length} pedidos nuevos` : mesa ? `Has recibido un pedido nuevo de la mesa ${mesa}` : recoge ? 'Has recibido un pedido nuevo para recoger' : 'Has recibido un pedido nuevo', 1500);
-  document.getElementById('toastTitulo').textContent = nuevos.length > 1 ? `🛵 ¡Has recibido ${nuevos.length} pedidos nuevos!` : mesa ? `🍽️ ¡Mesa ${mesa}: has recibido un pedido nuevo!` : recoge ? '🏪 ¡Has recibido un pedido nuevo para recoger!' : '🛵 ¡Has recibido un pedido nuevo!';
+  const otraVez = mesa && ((datosNegocio && datosNegocio.pedidos) || []).some(o => o.tipo === 'mesa' && o.mesa === mesa && o.id !== nuevos[0].id && !o.cuenta_cerrada && o.estado !== 'rechazado');
+  hablar(nuevos.length > 1 ? `Has recibido ${nuevos.length} pedidos nuevos` : otraVez ? `La mesa ${mesa} pidió algo más` : mesa ? `Has recibido un pedido nuevo de la mesa ${mesa}` : recoge ? 'Has recibido un pedido nuevo para recoger' : 'Has recibido un pedido nuevo', 1500);
+  document.getElementById('toastTitulo').textContent = nuevos.length > 1 ? `🛵 ¡Has recibido ${nuevos.length} pedidos nuevos!` : otraVez ? `🍽️ ¡La mesa ${mesa} pidió algo más!` : mesa ? `🍽️ ¡Mesa ${mesa}: has recibido un pedido nuevo!` : recoge ? '🏪 ¡Has recibido un pedido nuevo para recoger!' : '🛵 ¡Has recibido un pedido nuevo!';
   if (nuevos.some(o => o.tipo === 'mesa')) cargarMesas();
   try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 600]); } catch (e) {}
   const o = nuevos[0];
