@@ -56,6 +56,7 @@
   .tm-productos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px;max-height:320px;overflow-y:auto;padding:2px}
   .tm-prod{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:1px solid #E5E7EB;background:white;border-radius:12px;padding:10px;font:inherit;font-size:14px;cursor:pointer;min-height:44px}
   .tm-prod b{color:var(--verde-oscuro);font-size:13px} .tm-prod:active{background:#ECFDF5}
+  .metodos.tres{grid-template-columns:repeat(3,minmax(0,1fr))} .metodos.tres .metodo{font-size:14px;padding:10px 4px}
   .chip-mesa{display:inline-block;background:#DBEAFE;color:#1E40AF;font-weight:800;font-size:12px;padding:4px 10px;border-radius:10px;letter-spacing:.3px}
   .qr-mesas{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-top:8px}
   .qr-mesa{border:1px solid #E5E7EB;border-radius:14px;padding:10px;text-align:center;background:white}
@@ -1158,7 +1159,7 @@ function abrirNegocio(id, productoId, desdeHistorial) {
       ${n.enlace ? `<button class="t-circulo der" onclick="compartirNegocio('${esc(n.id)}')" aria-label="Compartir este negocio"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>` : ''}
     </div>
     <div class="t-info"><h2>${esc(n.nombre)}</h2>${lineaEstado(n)}
-      <div class="t-chips"><span>🛵 ${esc(textoDomicilio(n))}</span>${n.recoger ? '<span>🏪 Recoger en el local</span>' : ''}<span>💵 ${pagos}</span></div>
+      <div class="t-chips"><span>🛵 ${esc(textoDomicilio(n))}</span>${n.recoger ? '<span>🏪 Recoger en el local</span>' : ''}${n.mesas ? '<span>🍽️ Pide en tu mesa</span>' : ''}<span>💵 ${pagos}</span></div>
       ${e.abierto ? '' : '<div class="aviso rojo" style="margin-top:10px">Este negocio no está recibiendo pedidos ahora. Puedes ver el menú y volver más tarde.</div>'}</div>
     ${mesaDe(n) ? `<div class="aviso-mesa">🍽️ Estás pidiendo para la <b>Mesa ${mesaDe(n)}</b>. Elige lo que quieras y te lo llevan a la mesa. <b>Pagas al final.</b></div>` : ''}
     ${nav}
@@ -1374,7 +1375,7 @@ async function pedir() {
   }
   actualizarCarrito();
   if (!(await verificarUbicacion())) return;
-  comprobanteBlob = null; tipoEntrega = n.recoger && tipoEntrega === 'recoger' ? 'recoger' : 'domicilio';
+  comprobanteBlob = null; tipoEntrega = (n.recoger && tipoEntrega === 'recoger') ? 'recoger' : (n.mesas && tipoEntrega === 'mesa') ? 'mesa' : 'domicilio';
   pintarCheckout(n);
 }
 let tipoEntrega = 'domicilio';
@@ -1384,18 +1385,33 @@ function cambiarEntrega(t) {
   const guardado = {nombre: v('cNombre'), tel: v('cTel'), notas: v('cNotas'), dir: v('cDir'), pagaCon: v('cPagaCon')};
   const pagoAntes = metodoPago;   // el comprobante no se conserva: el total cambia entre domicilio y recoger
   tipoEntrega = t; pintarCheckout(n, guardado);
-  const btn = document.querySelector(`#checkoutCuerpo .metodo[data-m="${pagoAntes}"]`);
+  const btn = t === 'mesa' ? null : document.querySelector(`#checkoutCuerpo .metodo[data-m="${pagoAntes}"]`);
   if (pagoAntes && btn && !btn.disabled) { elegirMetodo(pagoAntes); if (guardado.pagaCon && document.getElementById('cPagaCon')) { document.getElementById('cPagaCon').value = guardado.pagaCon; calcularVuelto(); } }
 }
-function pintarCheckoutMesa(n, mesa) {
-  const c = JSON.parse(localStorage.getItem('pide_cliente') || '{}'), total = subtotalCarrito();
+// Botones "¿Cómo lo quieres?": domicilio, recoger en el local y en mesa (según lo que ofrezca el negocio)
+function opcionesEntrega(n, actual) {
+  const ops = [['domicilio', '🛵 Domicilio', esc(textoDomicilio(n))]];
+  if (n.recoger) ops.push(['recoger', '🏪 Recoger', 'Sin costo de domicilio']);
+  if (n.mesas) ops.push(['mesa', '🍽️ En mesa', 'Estoy en el local']);
+  if (ops.length < 2) return '';
+  return `<label><b>¿Cómo lo quieres?</b></label><div class="metodos ${ops.length === 3 ? 'tres' : ''}">${ops.map(([t, nom, sub]) =>
+    `<button type="button" class="metodo entrega ${t === actual ? 'on' : ''}" onclick="cambiarEntrega('${t}')">${nom}<small>${sub}</small></button>`).join('')}</div>`;
+}
+let mesaElegida = '';
+function pintarCheckoutMesa(n, mesa, previo) {
+  const c = Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), previo && previo.nombre ? {nombre: previo.nombre} : {}), total = subtotalCarrito();
+  const delQR = !!mesa, m = mesa || mesaElegida;
   document.getElementById('checkoutCuerpo').innerHTML = `
-    <h2>Pedido para la Mesa ${mesa}</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
-    <div class="aviso-mesa" style="margin:8px 0">🍽️ Te lo llevan a la <b>Mesa ${mesa}</b>. No pagas ahora: pagas toda la cuenta al final, en efectivo o transferencia.</div>
+    <h2>${delQR ? 'Pedido para la Mesa ' + mesa : 'Confirma tu pedido'}</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
+    ${delQR ? '' : opcionesEntrega(n, 'mesa') + `<label><b>¿En qué mesa estás?</b></label>
+      <select id="cMesa" class="campo" onchange="mesaElegida = this.value; mostrar('checkoutMsg', ''); document.getElementById('txtMesa').textContent = this.value ? 'Mesa ' + this.value : 'tu mesa'">
+        <option value="">Elige tu mesa</option>${Array.from({length: n.mesas}, (_, i) => `<option value="${i + 1}" ${String(i + 1) === String(m) ? 'selected' : ''}>Mesa ${i + 1}</option>`).join('')}</select>
+      <p style="font-size:12px;color:#6B7280;margin-top:2px">El número está en tu mesa. Si no lo ves, pregúntale al mesero.</p>`}
+    <div class="aviso-mesa" style="margin:8px 0">🍽️ Te lo llevan a la <b id="txtMesa">${m ? 'Mesa ' + m : 'tu mesa'}</b>. No pagas ahora: pagas toda la cuenta al final, en efectivo o transferencia.</div>
     <div class="resumen">${Object.values(carrito).map(i => `<div class="l"><span>${i.cant}× ${nomItem(i)}</span><span>${money(i.precio * i.cant)}</span></div>`).join('')}
       <div class="l t"><span>Total de este pedido</span><span>${money(total)}</span></div></div>
     <label>Tu nombre</label><input id="cNombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej: Carlos">
-    <label>Notas para la cocina (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="Ej: sin cebolla, la carne bien asada"></textarea>
+    <label>Notas para la cocina (opcional)</label><textarea id="cNotas" maxlength="200" placeholder="Ej: sin cebolla, la carne bien asada">${esc(previo ? previo.notas || '' : '')}</textarea>
     <label class="acepto"><input type="checkbox" id="cAcepto" ${localStorage.getItem('pide_acepto') ? 'checked' : ''}> <span>Acepto la <a onclick="mostrarLegal('privacidad')">política de privacidad</a> y los <a onclick="mostrarLegal('terminos')">términos y condiciones</a>.</span></label>
     <div id="checkoutMsg" class="msg"></div>
     <button class="btn-naranja" id="btnEnviarPedido" onclick="enviarPedido(${n.id}, ${total})">${TEXTO_BOTON.mesa}</button>
@@ -1404,7 +1420,8 @@ function pintarCheckoutMesa(n, mesa) {
   abrirOverlay('ovCheckout'); document.querySelector('#ovCheckout').scrollTop = 0;
 }
 function pintarCheckout(n, previo) {
-  if (mesaDe(n)) return pintarCheckoutMesa(n, mesaDe(n));
+  if (mesaDe(n)) return pintarCheckoutMesa(n, mesaDe(n), previo);
+  if (tipoEntrega === 'mesa' && n.mesas) return pintarCheckoutMesa(n, null, previo);
   const c = Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), previo && {nombre: previo.nombre, tel: previo.tel}, previo && previo.dir ? {dir: previo.dir} : {});
   const recoge = tipoEntrega === 'recoger', efectivoOk = !recoge || n.recoger_efectivo !== false;
   const dom = recoge ? {valor: 0, km: null} : calcularDomicilio(n, ubicacion.lat, ubicacion.lng);
@@ -1412,9 +1429,7 @@ function pintarCheckout(n, previo) {
   const mapa = n.lat != null ? `https://www.google.com/maps/dir/?api=1&destination=${n.lat},${n.lng}` : '';
   document.getElementById('checkoutCuerpo').innerHTML = `
     <h2>Confirma tu pedido</h2><p style="font-size:13px;color:#666">${esc(n.nombre)}</p>
-    ${n.recoger ? `<label><b>¿Cómo lo quieres?</b></label><div class="metodos">
-      <button type="button" class="metodo entrega ${recoge ? '' : 'on'}" onclick="cambiarEntrega('domicilio')">🛵 Domicilio<small>${esc(textoDomicilio(n))}</small></button>
-      <button type="button" class="metodo entrega ${recoge ? 'on' : ''}" onclick="cambiarEntrega('recoger')">🏪 Recoger en el local<small>Sin costo de domicilio</small></button></div>` : ''}
+    ${opcionesEntrega(n, recoge ? 'recoger' : 'domicilio')}
     ${recoge ? `<div class="aviso verde" style="font-size:13px">📍 Recoges en <b>${esc(n.nombre)}</b>${n.direccion ? ': ' + esc(n.direccion) : ''}${mapa ? ` · <a href="${esc(mapa)}" target="_blank" rel="noopener">Cómo llegar</a>` : ''}<br>Te avisamos cuando esté listo.</div>` : ''}
     <label><b>¿Cómo vas a pagar?</b></label>
     <div class="metodos">
@@ -1479,7 +1494,8 @@ async function elegirComprobante(input) {
 async function enviarPedido(negocioId, total) {
   if (pidiendo) return;
   const v = id => document.getElementById(id).value.trim();
-  const enMesa = metodoPago === 'mesa', mesa = enMesa ? mesaDe(buscarNegocio(negocioId)) : null;
+  const enMesa = metodoPago === 'mesa', mesa = enMesa ? (mesaDe(buscarNegocio(negocioId)) || (document.getElementById('cMesa') || {}).value) : null;
+  if (enMesa && !mesa) return mostrar('checkoutMsg', 'Elige el número de tu mesa');
   const nombre = v('cNombre'), tel = enMesa ? '' : v('cTel'), dir = enMesa ? 'Mesa ' + mesa : tipoEntrega === 'recoger' ? 'Recoge en el local' : v('cDir');
   if (nombre.length < 2) return mostrar('checkoutMsg', 'Escribe tu nombre');
   if (enMesa) {

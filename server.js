@@ -569,6 +569,8 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (metodo === 'transferencia' && !n.qr_id) err('Este negocio solo recibe pago en efectivo por ahora');
   if (tipo === 'recoger' && !n.recoger) err(n.nombre + ' no tiene recogida en el local. Elige domicilio.');
   if (tipo === 'mesa' && (!n.mesas_activo || !(mesa >= 1 && mesa <= n.mesas_cantidad))) err(n.nombre + ' no tiene esa mesa para pedidos. Pídele al mesero que te ayude.');
+  if (tipo === 'mesa' && n.lat != null && distanciaKm(lat, lng, n.lat, n.lng) - Math.min(Math.max(precision, 0), 300) / 1000 > 0.3)
+    err('Para pedir en mesa debes estar en ' + n.nombre + '. Si ya estás ahí, revisa que la ubicación de tu celular esté activada.', 403);
   if (tipo === 'recoger' && metodo === 'efectivo' && !n.recoger_efectivo) err('Para recoger en ' + n.nombre + ' debes pagar por transferencia.');
   if (!estaAbierto(n.horario)) err(n.nombre + ' no está recibiendo pedidos ahora');
 
