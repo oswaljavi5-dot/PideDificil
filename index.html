@@ -204,7 +204,7 @@
   .tabla{width:100%;border-collapse:collapse;font-size:13px}
   .tabla th{text-align:left;color:#6B7280;font-weight:600;font-size:12px;padding:6px 4px;border-bottom:1px solid #E5E7EB}
   .tabla td{padding:8px 4px;border-bottom:1px solid #F3F4F6} .tabla td.n,.tabla th.n{text-align:right;white-space:nowrap}
-  .res-busqueda{grid-column:1/-1}
+  .res-busqueda{grid-column:1/-1;min-width:0}
   .res-titulo{font-size:13px;font-weight:700;color:#0B1A11;margin:2px 2px 8px}
   .res-prod{display:flex;gap:10px;align-items:center;background:white;border-radius:14px;padding:10px;margin-bottom:8px;box-shadow:0 2px 8px #0001;cursor:pointer}
   .res-prod.cerrado{opacity:.6}
@@ -364,6 +364,17 @@
     .t-info{padding:22px 28px 8px} .t-info h2{font-size:30px}
     .t-nav{padding:12px 28px} .t-menu{padding:4px 28px 28px}
     .t-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+  }
+  /* Teléfono: negocios en lista vertical (foto a la izquierda, datos a la derecha) */
+  @media(max-width:699px){
+    #listaNegocios{grid-template-columns:minmax(0,1fr);gap:10px}
+    .negocio{display:flex;align-items:stretch;border-radius:16px}
+    .negocio img,.negocio .sinfoto{width:108px;height:auto;min-height:108px;flex:0 0 108px}
+    .negocio .sinfoto{font-size:36px}
+    .negocio-body{padding:10px 12px;flex:1;min-width:0}
+    .negocio-body h3{font-size:15.5px;min-height:0;overflow-wrap:anywhere}
+    .negocio-body p{font-size:12px;margin:3px 0 6px}
+    #listaNegocios>.res-busqueda,#listaNegocios>.vacio{grid-column:1/-1}
   }
   /* Computador y tablet: contenido centrado y tarjetas de tamaño normal */
   @media(min-width:700px){
