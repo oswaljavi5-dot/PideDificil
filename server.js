@@ -142,7 +142,33 @@ async function iniciarDB() {
 }
 
 // Productos que el admin pidió cargar una sola vez (no se repiten aunque luego se borren)
+const ADIC_ENFRUTA_FRESAS = [['Minichip', 2000], ['Galletas Bridge', 2000], ['Galleta Festival', 2000], ['Chispitas de M&M', 2000],
+  ['Galleta Milo', 2000], ['Galleta Nucita', 2000], ['Chocolatina Jet', 2000], ['Quipito', 2000], ['Tarjeta personalizada', 1000]].map(([nombre, precio]) => ({ nombre, precio }));
+const ADIC_ENFRUTA_FRUTAS = [['Arequipe', 1000], ['Salsa de fresa', 1000], ['Crema de leche', 1000], ['Chantilly', 2000], ['Leche condensada', 1000],
+  ['Queso', 2000], ['Helado', 2000], ['Chocolate', 1000], ['Tarjeta personalizada', 1000]].map(([nombre, precio]) => ({ nombre, precio }));
 const CARGAS = [
+  { clave: 'carga_enfruta2_menu', negocio: 'Enfruta2_df', productos: [
+    { nombre: 'Whitecreamy', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Fresas, crema, chantilly, Piazza y leche condensada.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Chocofress', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas, crema, chantilly, chocolate y Oreo.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Creamquipiito', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas, crema, chantilly, arequipe y brownie.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Fresmeren', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Fresas, crema, chantilly y merengue.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Frublea', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_2.jpg', descripcion: 'Fresas, crema, obleas, arequipe y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Fruticrem', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Frutas, crema y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Chantycrem', precio: 16000, seccion: 'Fresas con crema', img: 'enfruta_esp_2.jpg', descripcion: 'Fresas, chantilly y Chocogol.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Blackcream', precio: 15000, seccion: 'Productos especiales', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas con crema, Oreo de vainilla o chocolate y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Milocream', precio: 15000, seccion: 'Productos especiales', img: 'enfruta_esp_2.jpg', descripcion: 'Fresas con crema, Milo y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Nucicream', precio: 15000, seccion: 'Productos especiales', img: 'enfruta_fresas_2.jpg', descripcion: 'Fresas con crema, Nucita, topping de tu gusto y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'Brownie con helado', precio: 12000, seccion: 'Brownie con helado', img: 'enfruta_brownie.jpg', descripcion: 'Brownie con helado.', adicionales: ADIC_ENFRUTA_FRESAS },
+    { nombre: 'La Griega', precio: 16000, seccion: 'Frutas', img: 'enfruta_frutas_1.jpg', descripcion: 'Frutas con base de yogurt griego.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'La Sencilla', precio: 8000, seccion: 'Frutas', img: 'enfruta_frutas_1.jpg', descripcion: 'Solo frutas.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'Manjar', precio: 9000, seccion: 'Frutas', img: 'enfruta_frutas_2.jpg', descripcion: 'Ensalada de frutas con arequipe.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'Creamyy', precio: 9000, seccion: 'Frutas', img: 'enfruta_crema.jpg', descripcion: 'Frutas con crema de leche.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'La Lecherita', precio: 9000, seccion: 'Frutas', img: 'enfruta_crema.jpg', descripcion: 'Frutas con leche condensada.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'Yogui', precio: 14000, seccion: 'Frutas', img: 'enfruta_frutas_1.jpg', descripcion: 'Frutas con yogurt de tu elección.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'Gelato', precio: 14000, seccion: 'Frutas', img: 'enfruta_frutas_2.jpg', descripcion: 'Frutas con helado de tu preferencia.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'Cheesy', precio: 10000, seccion: 'Frutas', img: 'enfruta_crema.jpg', descripcion: 'Frutas con queso.', adicionales: ADIC_ENFRUTA_FRUTAS },
+    { nombre: 'La Favorita', precio: 9000, seccion: 'Frutas', img: 'enfruta_granola.jpg', descripcion: 'Frutas con granola.', adicionales: ADIC_ENFRUTA_FRUTAS },
+  ] },
   { clave: 'carga_gordita_menu', negocio: 'La gordita del sazón', productos: [
     { nombre: 'Sancocho', precio: 15000, seccion: 'Sopas', img: 'gordita_sancocho.jpg', descripcion: 'Sancocho tradicional servido con su acompañamiento.' },
     { nombre: 'Pollo frito', precio: 15000, seccion: 'Fritos', img: 'gordita_pollo_frito.jpg', descripcion: 'Presa de pollo frito, crocante por fuera y jugoso por dentro.' },
@@ -212,7 +238,7 @@ async function cargasUnicas() {
           fotos[pr.img] = fotos[pr.img] || require('fs').readFileSync(require('path').join(__dirname, 'semillas', pr.img));
           imgId = (await q('INSERT INTO imagenes (mime, datos) VALUES ($1,$2) RETURNING id', ['image/jpeg', fotos[pr.img]])).rows[0].id;
         }
-        await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id) VALUES ($1,$2,$3,$4,$5,$6)', [n[0].id, pr.nombre, pr.precio, pr.descripcion || '', pr.seccion || '', imgId]);
+        await q('INSERT INTO productos (negocio_id, nombre, precio, descripcion, seccion, img_id, adicionales) VALUES ($1,$2,$3,$4,$5,$6,$7)', [n[0].id, pr.nombre, pr.precio, pr.descripcion || '', pr.seccion || '', imgId, JSON.stringify(pr.adicionales || [])]);
         creados++;
       }
       await q('INSERT INTO ajustes_app (clave, valor) VALUES ($1,$2) ON CONFLICT (clave) DO NOTHING', [c.clave, new Date().toISOString()]);
