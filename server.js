@@ -97,7 +97,8 @@ async function iniciarDB() {
            ALTER TABLE negocios ADD COLUMN IF NOT EXISTS mesas_cantidad INT NOT NULL DEFAULT 0;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS mesa INT;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cuenta_cerrada BOOLEAN NOT NULL DEFAULT false;
-           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cerrado_at TIMESTAMPTZ;`);
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cerrado_at TIMESTAMPTZ;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS regalo JSONB;`);
   // Visitas anónimas: un número al azar del navegador, sin IP ni datos personales
   await q(`CREATE TABLE IF NOT EXISTS visitas (dia DATE NOT NULL, visitante TEXT NOT NULL, pueblo_id INT, vistas INT NOT NULL DEFAULT 1, PRIMARY KEY (dia, visitante));
            CREATE INDEX IF NOT EXISTS visitas_visitante ON visitas(visitante, dia);
@@ -608,17 +609,26 @@ async function armarItems(n, pedidos) {
 app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   limitar('pedido:' + req.ip, 60, 60 * 60e3);
   const negocioId = entero(req.body.negocio_id);
-  const tipo = ['recoger', 'mesa'].includes(req.body.tipo) ? req.body.tipo : 'domicilio';
+  const tipo = ['recoger', 'mesa', 'regalo'].includes(req.body.tipo) ? req.body.tipo : 'domicilio';
+  const esRegalo = tipo === 'regalo';
   const mesa = tipo === 'mesa' ? entero(req.body.mesa) : null;
   const nombre = texto(req.body.nombre, 60), tel = texto(req.body.telefono, 20), notas = texto(req.body.notas, 200);
   const dir = tipo === 'recoger' ? 'Recoge en el local' : tipo === 'mesa' ? 'Mesa ' + mesa : texto(req.body.direccion, 160);
-  if (nombre.length < 2) err('Escribe tu nombre');
-  if (tipo !== 'mesa' && tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular');
-  if (dir.length < 5) err('Escribe tu dirección o barrio');
+  // En un regalo, nombre/teléfono/dirección son de quien RECIBE; quien lo manda va aparte
+  if (nombre.length < 2) err(esRegalo ? 'Escribe el nombre de quien recibe el regalo' : 'Escribe tu nombre');
+  if (tipo !== 'mesa' && tel.replace(/\D/g, '').length < 7) err(esRegalo ? 'Escribe el celular de quien recibe el regalo' : 'Escribe tu número de celular');
+  if (dir.length < 5) err(esRegalo ? 'Escribe la dirección de quien recibe el regalo' : 'Escribe tu dirección o barrio');
+  let regalo = null;
+  if (esRegalo) {
+    regalo = { de: texto(req.body.de_nombre, 60), tel: texto(req.body.de_telefono, 20), mensaje: texto(req.body.mensaje, 200) };
+    if (regalo.de.length < 2) err('Escribe tu nombre (quien envía el regalo)');
+    if (regalo.tel.replace(/\D/g, '').length < 7) err('Escribe tu número de celular (quien envía el regalo)');
+  }
   const lat = parseFloat(req.body.lat), lng = parseFloat(req.body.lng), precision = parseFloat(req.body.precision) || 0;
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) err('Necesitamos tu ubicación para recibir el pedido. Activa la ubicación y vuelve a intentar.');
+  const conUbicacion = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  if (!esRegalo && !conUbicacion) err('Necesitamos tu ubicación para recibir el pedido. Activa la ubicación y vuelve a intentar.');
   if (req.body.acepta_terminos !== '1') err('Para pedir debes aceptar la política de privacidad y los términos');
-  const metodo = tipo === 'mesa' ? 'mesa' : req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';   // en mesa se paga al cerrar la cuenta
+  const metodo = tipo === 'mesa' ? 'mesa' : esRegalo ? 'transferencia' : req.body.metodo_pago === 'efectivo' ? 'efectivo' : 'transferencia';   // un regalo siempre va pagado   // en mesa se paga al cerrar la cuenta
   if (metodo === 'transferencia' && !req.file) err('Sube la captura de pantalla de tu pago');
   let pedidos;
   try { pedidos = JSON.parse(req.body.items || '[]'); } catch { err('El pedido llegó dañado. Intenta de nuevo.'); }
@@ -629,9 +639,9 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
   if (!n || n.estado !== 'activo') err('Ese negocio ya no está disponible', 404);
   const pueblo = n.pueblo_id && (await q('SELECT * FROM pueblos WHERE id=$1', [n.pueblo_id])).rows[0];
   if (!pueblo) err('Este negocio todavía no está disponible para pedidos');
-  const dist = distanciaKm(lat, lng, pueblo.lat, pueblo.lng);
-  if (dist - Math.min(Math.max(precision, 0), 1000) / 1000 > pueblo.radio_km) err('No puedes hacer pedidos desde tu ubicación. ' + n.nombre + ' solo recibe pedidos dentro de ' + pueblo.nombre + '.', 403);
-  if (metodo === 'transferencia' && !n.qr_id) err('Este negocio solo recibe pago en efectivo por ahora');
+  // Un regalo se puede enviar desde cualquier lugar (ya va pagado); los demás pedidos solo desde el pueblo
+  if (!esRegalo && distanciaKm(lat, lng, pueblo.lat, pueblo.lng) - Math.min(Math.max(precision, 0), 1000) / 1000 > pueblo.radio_km) err('No puedes hacer pedidos desde tu ubicación. ' + n.nombre + ' solo recibe pedidos dentro de ' + pueblo.nombre + '.', 403);
+  if (metodo === 'transferencia' && !n.qr_id) err(esRegalo ? n.nombre + ' todavía no recibe transferencias, por eso no puede recibir regalos. Elige otro negocio.' : 'Este negocio solo recibe pago en efectivo por ahora');
   if (tipo === 'recoger' && !n.recoger) err(n.nombre + ' no tiene recogida en el local. Elige domicilio.');
   if (tipo === 'mesa' && (!n.mesas_activo || !(mesa >= 1 && mesa <= n.mesas_cantidad))) err(n.nombre + ' no tiene esa mesa para pedidos. Pídele al mesero que te ayude.');
   if (tipo === 'mesa' && n.lat != null && distanciaKm(lat, lng, n.lat, n.lng) - Math.min(Math.max(precision, 0), 300) / 1000 > 0.3)
@@ -641,7 +651,7 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
 
   const items = await armarItems(n, pedidos);
   const masMesa = tipo === 'mesa' && (await q(`SELECT 1 FROM pedidos WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada AND estado<>'rechazado' LIMIT 1`, [n.id, mesa])).rowCount > 0;
-  const dom = tipo !== 'domicilio' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
+  const dom = esRegalo ? { valor: n.domicilio, km: null } : tipo !== 'domicilio' ? { valor: 0, km: null } : calcularDomicilio(n, lat, lng);
   const total = items.reduce((s, i) => s + i.precio * i.cantidad, 0) + dom.valor;
   let pagaCon = null;
   if (metodo === 'efectivo' && String(req.body.paga_con || '').trim()) {
@@ -660,12 +670,12 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo, mesa)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17, $18)`,
-      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'transferencia' ? 'por_verificar' : 'pendiente', lat, lng, dom.km, tipo, mesa]);
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo, mesa, regalo)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17, $18, $19)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'transferencia' ? 'por_verificar' : 'pendiente', conUbicacion ? lat : null, conUbicacion ? lng : null, dom.km, tipo, mesa, regalo && JSON.stringify(regalo)]);
     await cli.query('COMMIT');
     res.json({ codigo });
-    enviarPush(n.id, { titulo: tipo === 'mesa' ? (masMesa ? `🍽️ La mesa ${mesa} pidió algo más` : `🍽️ Mesa ${mesa}: has recibido un pedido nuevo`) : tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${nombre} · $${total.toLocaleString('es-CO')} · ${tipo === 'mesa' ? 'Se cobra al cerrar la mesa' : metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
+    enviarPush(n.id, { titulo: esRegalo ? '🎁 Has recibido un regalo para entregar' : tipo === 'mesa' ? (masMesa ? `🍽️ La mesa ${mesa} pidió algo más` : `🍽️ Mesa ${mesa}: has recibido un pedido nuevo`) : tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${esRegalo ? 'Para ' + nombre + ', de ' + regalo.de : nombre} · $${total.toLocaleString('es-CO')} · ${tipo === 'mesa' ? 'Se cobra al cerrar la mesa' : metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
 }));
@@ -681,6 +691,7 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
     eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado, tipo: p.tipo,
     local: p.tipo === 'recoger' ? { direccion: p.negocio_dir, lat: p.negocio_lat, lng: p.negocio_lng } : null,
     mesa: p.mesa, cuenta_cerrada: p.cuenta_cerrada,
+    regalo: p.tipo === 'regalo' && p.regalo ? { para: p.cliente_nombre, de: p.regalo.de, mensaje: p.regalo.mensaje } : null,
     enlace: p.negocio_enlace, mesa_abierta: p.tipo === 'mesa' && !p.cuenta_cerrada && p.mesas_activo && p.mesa <= p.mesas_cantidad,
     cuenta_mesa: p.tipo === 'mesa' && !p.cuenta_cerrada ? (await q(`SELECT COALESCE(SUM(total),0)::int AS t, count(*)::int AS n, COALESCE(json_agg(items ORDER BY creado), '[]') AS items FROM pedidos
       WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada AND estado<>'rechazado'`, [p.negocio_id, p.mesa])).rows[0] : null });
@@ -992,7 +1003,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, mesa: o.mesa, cuenta_cerrada: o.cuenta_cerrada, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, mesa: o.mesa, cuenta_cerrada: o.cuenta_cerrada, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at, regalo: o.regalo }))
   });
 }));
 
@@ -1102,7 +1113,7 @@ app.get('/api/qr.svg', h(async (req, res) => {
 }));
 app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) => {
   const nuevo = String(req.body.estado || ''), motivo = texto(req.body.motivo, 200);
-  const r = await q(`SELECT p.id, p.estado, p.codigo, p.metodo_pago, p.tipo, n.nombre AS negocio, n.direccion FROM pedidos p JOIN negocios n ON n.id=p.negocio_id
+  const r = await q(`SELECT p.id, p.estado, p.codigo, p.metodo_pago, p.tipo, p.cliente_nombre, n.nombre AS negocio, n.direccion FROM pedidos p JOIN negocios n ON n.id=p.negocio_id
     WHERE p.id=$1 AND p.negocio_id=$2`, [entero(req.params.id), req.negocioId]);
   const o = r.rows[0];
   if (!o) err('Ese pedido no existe', 404);
@@ -1124,6 +1135,11 @@ app.post('/api/mi-negocio/pedidos/:id/estado', soloNegocio, h(async (req, res) =
     entregado: o.tipo === 'mesa' ? ['🍽️ ¡Tu pedido va para tu mesa!', '¡Buen provecho! Pagas al final, cuando pidas la cuenta.'] : [o.tipo === 'recoger' ? '📦 Pedido recogido' : '📦 Pedido entregado', '¡Buen provecho! Gracias por pedir en PideYa.'],
     rechazado: [o.metodo_pago !== 'transferencia' ? '❌ Pedido rechazado' : '❌ Pago rechazado', motivo]
   };
+  if (o.tipo === 'regalo') {   // quien envía el regalo está lejos: los avisos hablan de la persona que lo recibe
+    const para = o.cliente_nombre || 'tu persona especial';
+    if (AVISOS.en_camino) AVISOS.en_camino = ['🎁 Tu regalo va en camino', `${o.negocio} ya salió a entregarle el regalo a ${para}.`];
+    AVISOS.entregado = ['🎁 ¡Regalo entregado!', `${o.negocio} le entregó tu regalo a ${para}. Gracias por usar PideYa.`];
+  }
   if (AVISOS[nuevo]) enviarPushCliente(o.id, { titulo: AVISOS[nuevo][0], cuerpo: AVISOS[nuevo][1], tag: 'mipedido-' + o.codigo, url: '/?pedido=' + o.codigo });
 }));
 
