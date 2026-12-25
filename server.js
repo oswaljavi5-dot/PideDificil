@@ -98,7 +98,9 @@ async function iniciarDB() {
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS mesa INT;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cuenta_cerrada BOOLEAN NOT NULL DEFAULT false;
            ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cerrado_at TIMESTAMPTZ;
-           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS regalo JSONB;`);
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS regalo JSONB;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS clave_cliente TEXT;
+           ALTER TABLE pedidos ADD COLUMN IF NOT EXISTS cancelado_cliente BOOLEAN NOT NULL DEFAULT false;`);
   // Visitas anónimas: un número al azar del navegador, sin IP ni datos personales
   await q(`CREATE TABLE IF NOT EXISTS visitas (dia DATE NOT NULL, visitante TEXT NOT NULL, pueblo_id INT, vistas INT NOT NULL DEFAULT 1, PRIMARY KEY (dia, visitante));
            CREATE INDEX IF NOT EXISTS visitas_visitante ON visitas(visitante, dia);
@@ -670,11 +672,12 @@ app.post('/api/pedidos', conArchivo('comprobante'), h(async (req, res) => {
       const ex = await cli.query('SELECT 1 FROM pedidos WHERE codigo=$1', [codigo]);
       if (!ex.rows.length) break;
     }
-    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo, mesa, regalo)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17, $18, $19)`,
-      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'transferencia' ? 'por_verificar' : 'pendiente', conUbicacion ? lat : null, conUbicacion ? lng : null, dom.km, tipo, mesa, regalo && JSON.stringify(regalo)]);
+    const clave = crypto.randomBytes(12).toString('hex');   // solo el celular que hizo el pedido la tiene: con ella puede cancelarlo
+    await cli.query(`INSERT INTO pedidos (codigo, negocio_id, cliente_nombre, cliente_tel, cliente_dir, notas, items, domicilio, total, comprobante_id, metodo_pago, paga_con, estado, cliente_lat, cliente_lng, distancia_km, terminos_at, tipo, mesa, regalo, clave_cliente)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now(), $17, $18, $19, $20)`,
+      [codigo, n.id, nombre, tel, dir, notas, JSON.stringify(items), dom.valor, total, compId, metodo, pagaCon, metodo === 'transferencia' ? 'por_verificar' : 'pendiente', conUbicacion ? lat : null, conUbicacion ? lng : null, dom.km, tipo, mesa, regalo && JSON.stringify(regalo), clave]);
     await cli.query('COMMIT');
-    res.json({ codigo });
+    res.json({ codigo, clave });
     enviarPush(n.id, { titulo: esRegalo ? '🎁 Has recibido un regalo para entregar' : tipo === 'mesa' ? (masMesa ? `🍽️ La mesa ${mesa} pidió algo más` : `🍽️ Mesa ${mesa}: has recibido un pedido nuevo`) : tipo === 'recoger' ? '🏪 Has recibido un pedido nuevo para recoger' : '🛵 Has recibido un pedido nuevo', cuerpo: `${esRegalo ? 'Para ' + nombre + ', de ' + regalo.de : nombre} · $${total.toLocaleString('es-CO')} · ${tipo === 'mesa' ? 'Se cobra al cerrar la mesa' : metodo === 'efectivo' ? 'Efectivo' : 'Transferencia'}`, tag: 'pedido-' + codigo, url: '/?panel=pedidos' });
   } catch (e) { await cli.query('ROLLBACK').catch(() => {}); throw e; }
   finally { cli.release(); }
@@ -690,11 +693,27 @@ app.get('/api/pedidos/:codigo', h(async (req, res) => {
     items: p.items.map(i => ({ nombre: i.nombre, precio: i.precio, cantidad: i.cantidad, adicionales: i.adicionales || [] })), domicilio: p.domicilio, distancia_km: p.distancia_km, total: p.total, motivo: p.motivo, metodo_pago: p.metodo_pago, paga_con: p.paga_con,
     eta_min: p.eta_min, en_camino_at: p.en_camino_at, actualizado: p.actualizado, tipo: p.tipo,
     local: p.tipo === 'recoger' ? { direccion: p.negocio_dir, lat: p.negocio_lat, lng: p.negocio_lng } : null,
-    mesa: p.mesa, cuenta_cerrada: p.cuenta_cerrada,
+    mesa: p.mesa, cuenta_cerrada: p.cuenta_cerrada, cancelado: p.cancelado_cliente,
     regalo: p.tipo === 'regalo' && p.regalo ? { para: p.cliente_nombre, de: p.regalo.de, mensaje: p.regalo.mensaje } : null,
     enlace: p.negocio_enlace, mesa_abierta: p.tipo === 'mesa' && !p.cuenta_cerrada && p.mesas_activo && p.mesa <= p.mesas_cantidad,
     cuenta_mesa: p.tipo === 'mesa' && !p.cuenta_cerrada ? (await q(`SELECT COALESCE(SUM(total),0)::int AS t, count(*)::int AS n, COALESCE(json_agg(items ORDER BY creado), '[]') AS items FROM pedidos
       WHERE negocio_id=$1 AND tipo='mesa' AND mesa=$2 AND NOT cuenta_cerrada AND estado<>'rechazado'`, [p.negocio_id, p.mesa])).rows[0] : null });
+}));
+// El cliente cancela su pedido mientras el negocio todavía no lo ha aceptado
+app.post('/api/pedidos/:codigo/cancelar', h(async (req, res) => {
+  limitar('cancelar:' + req.ip, 30, 60 * 60e3);
+  const codigo = texto(req.params.codigo, 10).toUpperCase(), clave = texto((req.body || {}).clave, 40), motivo = texto((req.body || {}).motivo, 120);
+  const p = (await q('SELECT p.id, p.estado, p.clave_cliente, p.negocio_id, p.cliente_nombre, p.metodo_pago, p.tipo, p.total, p.cancelado_cliente FROM pedidos p WHERE p.codigo=$1', [codigo])).rows[0];
+  if (!p) err('No encontramos ese pedido', 404);
+  if (!p.clave_cliente || !clave || clave.length !== p.clave_cliente.length || !crypto.timingSafeEqual(Buffer.from(clave), Buffer.from(p.clave_cliente)))
+    err('Este pedido solo se puede cancelar desde el celular con el que se hizo. Escríbele al negocio por WhatsApp.', 403);
+  if (p.cancelado_cliente) return res.json({ ok: true });
+  const r = await q(`UPDATE pedidos SET estado='rechazado', cancelado_cliente=true, motivo=$2, actualizado=now()
+      WHERE id=$1 AND estado IN ('pendiente','por_verificar') RETURNING id`, [p.id, 'Cancelado por el cliente' + (motivo ? ': ' + motivo : '')]);
+  if (!r.rowCount) err(p.estado === 'rechazado' ? 'Este pedido ya no está activo.' : 'El negocio ya aceptó tu pedido y lo está preparando, por eso ya no se puede cancelar aquí. Si lo necesitas, escríbele por WhatsApp.');
+  res.json({ ok: true });
+  enviarPush(p.negocio_id, { titulo: '❌ Un cliente canceló su pedido', tag: 'cancelado-' + codigo, url: '/?panel=pedidos',
+    cuerpo: `${p.cliente_nombre} canceló el pedido ${codigo} ($${p.total.toLocaleString('es-CO')}).${p.metodo_pago === 'transferencia' ? ' Si ya te llegó la transferencia, devuélvesela.' : ' No lo prepares.'}` }).catch(() => {});
 }));
 // El cliente pide que le avisemos los cambios de su pedido
 app.post('/api/pedidos/:codigo/push', h(async (req, res) => {
@@ -714,10 +733,10 @@ app.post('/api/pedidos/:codigo/comprobante', conArchivo('comprobante'), h(async 
   limitar('recomp:' + req.ip, 20, 60 * 60e3);
   const codigo = texto(req.params.codigo, 10).toUpperCase();
   if (!req.file) err('Sube la captura de tu pago');
-  const r = await q('SELECT id, estado, comprobante_id, metodo_pago FROM pedidos WHERE codigo=$1', [codigo]);
+  const r = await q('SELECT id, estado, comprobante_id, metodo_pago, cancelado_cliente FROM pedidos WHERE codigo=$1', [codigo]);
   const p = r.rows[0];
   if (!p) err('No encontramos ese pedido', 404);
-  if (p.estado !== 'rechazado' || p.metodo_pago !== 'transferencia') err('Este pedido no está esperando otro comprobante');
+  if (p.estado !== 'rechazado' || p.metodo_pago !== 'transferencia' || p.cancelado_cliente) err('Este pedido no está esperando otro comprobante');
   const nuevo = await guardarImagen(req.file, true);
   await q(`UPDATE pedidos SET comprobante_id=$1, estado='por_verificar', motivo=NULL, actualizado=now() WHERE id=$2`, [nuevo, p.id]);
   q('SELECT negocio_id FROM pedidos WHERE id=$1', [p.id]).then(x => enviarPush(x.rows[0].negocio_id,
@@ -1003,7 +1022,7 @@ app.get('/api/mi-negocio', soloNegocio, h(async (req, res) => {
     productos: pr.rows.map(productoPublico),
     pedidos: or.rows.map(o => ({ id: o.id, codigo: o.codigo, estado: o.estado, creado: o.creado, cliente_nombre: o.cliente_nombre,
       cliente_tel: o.cliente_tel, cliente_dir: o.cliente_dir, notas: o.notas, items: o.items, domicilio: o.domicilio, total: o.total,
-      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, mesa: o.mesa, cuenta_cerrada: o.cuenta_cerrada, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at, regalo: o.regalo }))
+      motivo: o.motivo, tiene_comprobante: !!o.comprobante_id, metodo_pago: o.metodo_pago, paga_con: o.paga_con, tipo: o.tipo, mesa: o.mesa, cuenta_cerrada: o.cuenta_cerrada, lat: o.cliente_lat, lng: o.cliente_lng, distancia_km: o.distancia_km, eta_min: o.eta_min, en_camino_at: o.en_camino_at, regalo: o.regalo, cancelado: o.cancelado_cliente }))
   });
 }));
 

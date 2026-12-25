@@ -64,6 +64,8 @@
   .cuenta-mesa{border:1px solid #E5E7EB;border-radius:14px;padding:14px;margin-top:10px;background:#FCFCFD}
   .cuenta-mesa .cab{display:flex;justify-content:space-between;align-items:center;font-size:17px}
   .cuenta-mesa .monto{font-weight:800;color:var(--verde-oscuro)}
+  .btn-cancelar{display:block;width:100%;background:none;border:none;color:#B91C1C;font-weight:600;font-size:14px;padding:12px;margin-top:6px;cursor:pointer;text-decoration:underline;font-family:inherit}
+  .btn-rojo{background:#DC2626;color:white;border:none;border-radius:12px;padding:12px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}
   .banda-regalo{grid-column:1/-1;display:flex;align-items:center;gap:10px;background:#FCE7F3;color:#831843;border:1px solid #FBCFE8;border-radius:14px;padding:11px 14px;font-size:13.5px;line-height:1.35;text-align:left;width:100%;cursor:pointer;font-family:inherit}
   .banda-regalo .ico{font-size:24px}
   .banda-regalo.activa{background:#831843;color:white;border-color:#831843;cursor:default}
@@ -1499,7 +1501,7 @@ async function enviarRegalo(negocioId, total) {
     f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
     const r = await api('/pedidos', {method: 'POST', form: f});
     localStorage.setItem('pide_cliente', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), {nombre: de, tel: deTel}))); localStorage.setItem('pide_acepto', '1');
-    guardarCodigo(r.codigo); vaciar(); cerrarOverlay('ovCheckout');
+    guardarCodigo(r.codigo, r.clave); vaciar(); cerrarOverlay('ovCheckout');
     abrirSeguimiento(r.codigo, true); activarAvisosCliente(r.codigo, true);
   } catch (e) { mostrar('checkoutMsg', e.message); btn.disabled = false; btn.textContent = '🎁 Enviar regalo'; }
   pidiendo = false;
@@ -1636,7 +1638,7 @@ async function enviarPedido(negocioId, total) {
       f.append('lat', ubicacion.lat); f.append('lng', ubicacion.lng); f.append('precision', ubicacion.precision); f.append('acepta_terminos', '1');
       const r = await api('/pedidos', {method: 'POST', form: f});
       localStorage.setItem('pide_cliente', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('pide_cliente') || '{}'), {nombre}))); localStorage.setItem('pide_acepto', '1');
-      guardarCodigo(r.codigo); vaciar(); cerrarOverlay('ovCheckout'); abrirSeguimiento(r.codigo, true); activarAvisosCliente(r.codigo, true);
+      guardarCodigo(r.codigo, r.clave); vaciar(); cerrarOverlay('ovCheckout'); abrirSeguimiento(r.codigo, true); activarAvisosCliente(r.codigo, true);
     } catch (e) { mostrar('checkoutMsg', e.message); b.disabled = false; b.textContent = TEXTO_BOTON.mesa; }
     pidiendo = false; return;
   }
@@ -1662,7 +1664,7 @@ async function enviarPedido(negocioId, total) {
     else f.append('comprobante', comprobanteBlob, 'comprobante.jpg');
     const r = await api('/pedidos', {method: 'POST', form: f});
     localStorage.setItem('pide_cliente', JSON.stringify({nombre, tel, dir: tipoEntrega === 'recoger' ? (JSON.parse(localStorage.getItem('pide_cliente') || '{}').dir || '') : dir})); localStorage.setItem('pide_acepto', '1');
-    guardarCodigo(r.codigo);
+    guardarCodigo(r.codigo, r.clave);
     vaciar(); cerrarOverlay('ovCheckout');
     abrirSeguimiento(r.codigo, true);
     activarAvisosCliente(r.codigo, true);
@@ -1720,13 +1722,32 @@ const INFO_MESA = {
   entregado: {txt: 'Servido 🍽️', det: '¡Buen provecho! Pagas al final, cuando pidas la cuenta.'},
   rechazado: {txt: 'Pedido rechazado', det: 'El negocio no pudo aceptar este pedido.'}
 };
-const infoPedido = o => (o.tipo === 'mesa' && INFO_MESA[o.estado] && (o.estado !== 'entregado' || !o.cuenta_cerrada) && INFO_MESA[o.estado]) || (o.tipo === 'mesa' && o.cuenta_cerrada && {txt: 'Cuenta pagada', det: '¡Gracias por tu visita!'}) || (o.tipo === 'recoger' && INFO_RECOGER[o.estado]) || (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
+const infoPedido = o => (o.cancelado && {txt: 'Cancelado por el cliente', det: 'Este pedido fue cancelado.'}) || (o.tipo === 'mesa' && INFO_MESA[o.estado] && (o.estado !== 'entregado' || !o.cuenta_cerrada) && INFO_MESA[o.estado]) || (o.tipo === 'mesa' && o.cuenta_cerrada && {txt: 'Cuenta pagada', det: '¡Gracias por tu visita!'}) || (o.tipo === 'recoger' && INFO_RECOGER[o.estado]) || (o.metodo_pago === 'efectivo' && INFO_EFECTIVO[o.estado]) || INFO_ESTADO[o.estado] || {txt: o.estado, det: ''};
 const lineaPago = o => o.metodo_pago === 'mesa' ? `<span class="chip-pago" style="background:#DBEAFE;color:#1E40AF">🍽️ Se cobra al cerrar la Mesa ${o.mesa}</span>` : o.metodo_pago === 'efectivo'
   ? `<span class="chip-pago efectivo">💵 Efectivo</span>${o.paga_con ? ` <span style="font-size:13px">paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}</span>` : ''}`
   : '<span class="chip-pago transferencia">📲 Transferencia</span>';
 let codigoActual = null, pollSeguimiento = null, comprobanteReenvio = null;
 const codigosGuardados = () => { try { return JSON.parse(localStorage.getItem('pide_pedidos') || '[]'); } catch (e) { return []; } };
-function guardarCodigo(c) { localStorage.setItem('pide_pedidos', JSON.stringify([c, ...codigosGuardados().filter(x => x !== c)].slice(0, 8))); }
+function guardarCodigo(c, clave) {
+  localStorage.setItem('pide_pedidos', JSON.stringify([c, ...codigosGuardados().filter(x => x !== c)].slice(0, 8)));
+  if (clave) { const k = clavesPedidos(); k[c] = clave; const ks = Object.keys(k); ks.slice(0, Math.max(0, ks.length - 20)).forEach(x => delete k[x]); localStorage.setItem('pide_claves', JSON.stringify(k)); }
+}
+const clavesPedidos = () => { try { return JSON.parse(localStorage.getItem('pide_claves') || '{}') || {}; } catch (e) { return {}; } };
+// Cancelar: solo desde el celular que hizo el pedido y mientras el negocio no lo haya aceptado
+function pedirCancelar(codigo, transferencia) {
+  const caja = document.getElementById('cajaCancelar'); if (!caja) return;
+  caja.innerHTML = `<div class="aviso rojo" style="text-align:left"><b>¿Seguro que quieres cancelar este pedido?</b>${transferencia ? '<br>Si ya hiciste la transferencia, el negocio te debe devolver el dinero: escríbele por WhatsApp para acordarlo.' : ''}
+    <input id="motivoCancelar" maxlength="120" placeholder="¿Por qué lo cancelas? (opcional)" style="margin-top:8px">
+    <div style="display:flex;gap:8px;margin-top:8px"><button class="btn-gris" style="flex:1;margin:0" onclick="consultarPedido(true)">No, seguir</button>
+    <button class="btn-rojo" style="flex:1;margin:0;background:#DC2626;color:white" id="btnSiCancelar" onclick="cancelarPedido('${esc(codigo)}')">Sí, cancelar</button></div><div id="cancelMsg" class="msg"></div></div>`;
+}
+async function cancelarPedido(codigo) {
+  const b = document.getElementById('btnSiCancelar'); b.disabled = true; b.textContent = 'Cancelando…';
+  try {
+    await api('/pedidos/' + encodeURIComponent(codigo) + '/cancelar', {method: 'POST', body: {clave: clavesPedidos()[codigo], motivo: (document.getElementById('motivoCancelar') || {}).value || ''}});
+    document.getElementById('segCodigo').value = codigo; await consultarPedido();
+  } catch (e) { mostrar('cancelMsg', e.message); b.disabled = false; b.textContent = 'Sí, cancelar'; }
+}
 function abrirSeguimiento(codigo, recienEnviado) {
   document.getElementById('segBanner').innerHTML = recienEnviado ? `<div class="aviso verde"><b>¡Pedido enviado!</b> Guarda tu código: <b style="font-size:18px">${esc(codigo)}</b>. Con él puedes ver cómo va tu pedido en cualquier momento.</div>` : '';
   document.getElementById('segGuardados').innerHTML = codigosGuardados().map(c => `<button class="chip" data-c="${esc(c)}" onclick="document.getElementById('segCodigo').value=this.dataset.c;consultarPedido()">${esc(c)}</button>`).join('');
@@ -1763,7 +1784,10 @@ async function consultarPedido(silencioso) {
       <div class="lin">${lineaPago(p)}</div>
       <div class="resumen">${p.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}<div class="l" style="color:#555"><span>${p.tipo === 'mesa' ? 'Mesa ' + p.mesa : p.tipo === 'recoger' ? 'Recoge en el local' : 'Domicilio' + kmTexto(p.distancia_km)}</span><span>${money(p.domicilio)}</span></div><div class="l t"><span>${p.tipo === 'mesa' ? 'Total de este pedido' : efectivo ? 'Total a pagar en efectivo' : 'Total pagado'}</span><span>${money(p.total)}</span></div></div>
       <div class="aviso ${p.estado === 'rechazado' ? 'rojo' : esNuevo(p) ? 'ambar' : 'verde'}">${esc(p.regalo && p.estado === 'entregado' ? '¡Listo! Le entregaron tu regalo a ' + p.regalo.para + '. Gracias por usar PideYa.' : p.regalo && p.estado === 'en_camino' ? 'Tu regalo ya va en camino para ' + p.regalo.para + '.' : info.det)}${p.estado === 'rechazado' && p.motivo ? `<br><b>Motivo:</b> ${esc(p.motivo)}` : ''}</div>
-      ${p.estado === 'rechazado' && !efectivo ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
+      ${p.cancelado && !efectivo && p.tipo !== 'mesa' ? `<div class="aviso" style="background:#F3F4F6;color:#374151">Si ya habías pagado, escríbele al negocio por WhatsApp para que te devuelva el dinero.</div>` : ''}
+      ${['pendiente', 'por_verificar'].includes(p.estado) && clavesPedidos()[p.codigo] ? `<div id="cajaCancelar"><button class="btn-cancelar" onclick="pedirCancelar('${esc(p.codigo)}', ${!efectivo && p.tipo !== 'mesa'})">Cancelar pedido</button></div>`
+        : ['confirmado', 'en_camino'].includes(p.estado) && clavesPedidos()[p.codigo] && p.tipo !== 'mesa' ? `<p style="font-size:12px;color:#6B7280;text-align:center;margin:8px 0 0">El negocio ya lo está preparando. Si necesitas cancelarlo, escríbele por WhatsApp.</p>` : ''}
+      ${p.estado === 'rechazado' && !efectivo && !p.cancelado ? `<label><b>Sube otra captura de tu pago</b></label><input type="file" accept="image/*" onchange="reenviarComprobante(this,'${esc(p.codigo)}')"><div id="reMsg" class="msg"></div>` : ''}
       ${p.tipo === 'mesa' ? '' : `<a class="btn-wa" href="https://wa.me/${esc(p.whatsapp)}?text=${aviso}" target="_blank" rel="noopener">Avisar al negocio por WhatsApp</a>`}</div>`;
     if (activo) pintarAvisosCliente(codigo);
   } catch (e) { if (!silencioso) document.getElementById('segResultado').innerHTML = `<div class="aviso rojo">${esc(e.message)}</div>`; }
@@ -1996,7 +2020,17 @@ function hablar(texto, espera = 0) {
     } catch (e) {}
   }, espera);
 }
-let toastTimer = null;
+let toastTimer = null, canceladosVistos = null;
+function avisarCancelado(lista) {
+  campanita();
+  hablar(lista.length > 1 ? `${lista.length} clientes cancelaron su pedido` : 'Un cliente canceló su pedido');
+  try { navigator.vibrate && navigator.vibrate([400, 200, 400]); } catch (e) {}
+  const t = document.getElementById('toastPedido');
+  document.getElementById('toastTitulo').textContent = lista.length > 1 ? `❌ ${lista.length} clientes cancelaron su pedido` : '❌ Un cliente canceló su pedido';
+  document.getElementById('toastTexto').textContent = lista.length > 1 ? 'No los prepares.' : `${lista[0].cliente_nombre} · Pedido ${lista[0].codigo}. No lo prepares.`;
+  t.style.background = '#991B1B'; t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.classList.remove('on'); t.style.background = ''; }, 20000);
+}
 function avisarPedidoNuevo(nuevos) {
   campanita();
   const regalo = nuevos.length === 1 && nuevos[0].tipo === 'regalo';
@@ -2009,6 +2043,7 @@ function avisarPedidoNuevo(nuevos) {
   const o = nuevos[0];
   const texto = nuevos.length > 1 ? `${nuevos.length} pedidos nuevos` : `${o.cliente_nombre} · ${money(o.total)} · ${o.metodo_pago === 'mesa' ? 'se cobra al cerrar la mesa' : o.metodo_pago === 'efectivo' ? 'Efectivo' : 'Transferencia'}`;
   document.getElementById('toastTexto').textContent = texto;
+  document.getElementById('toastPedido').style.background = '';
   document.getElementById('toastPedido').classList.add('on');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => document.getElementById('toastPedido').classList.remove('on'), 20000);
   if (document.hidden && !pushActivo) notificacionSistema('🛵 Has recibido un pedido nuevo', texto, 'pedido-' + o.id);
@@ -2685,7 +2720,7 @@ function datosComanda(o) {
   const productos = o.items.reduce((s, i) => s + i.precio * i.cantidad, 0);
   const pago = o.metodo_pago === 'efectivo'
     ? 'EFECTIVO' + (o.paga_con ? ` · paga con ${money(o.paga_con)} · vuelto ${money(o.paga_con - o.total)}` : '')
-    : 'TRANSFERENCIA · ' + (o.estado === 'por_verificar' ? 'POR VERIFICAR' : o.estado === 'rechazado' ? 'RECHAZADO' : 'PAGO CONFIRMADO');
+    : 'TRANSFERENCIA · ' + (o.estado === 'por_verificar' ? 'POR VERIFICAR' : o.estado === 'rechazado' ? (o.cancelado ? 'CANCELADO POR EL CLIENTE' : 'RECHAZADO') : 'PAGO CONFIRMADO');
   return {productos, pago, negocio: datosNegocio ? datosNegocio.nombre : 'PideYa', llega: horaLlegada(o)};
 }
 function htmlComanda(o, modo, papel) {
@@ -2766,6 +2801,9 @@ function renderPedidos(pedidos, primera) {
   const llegaron = vistosPorVerificar ? pend.filter(p => !vistosPorVerificar.has(p.id)) : [];
   vistosPorVerificar = new Set([...(vistosPorVerificar || []), ...ids]);
   if (llegaron.length) avisarPedidoNuevo(llegaron);
+  const cancelados = pedidos.filter(p => p.cancelado);
+  if (canceladosVistos) { const nuevosCancel = cancelados.filter(p => !canceladosVistos.has(p.id)); if (nuevosCancel.length) avisarCancelado(nuevosCancel); }
+  canceladosVistos = new Set(cancelados.map(p => p.id));
   document.title = pend.length ? `(${pend.length}) Pedidos nuevos · PideYa` : TITULO_BASE;
   document.getElementById('badgePedidos').innerHTML = pend.length ? `<span class="badge-n">${pend.length}</span>` : '';
   document.getElementById('avisoNuevos').innerHTML = pend.length ? `<div class="aviso ambar"><b>${pend.length} pedido${pend.length > 1 ? 's' : ''} esperando tu respuesta.</b> En los de transferencia revisa tu app del banco y compara el valor.</div>` : '';
@@ -2788,7 +2826,8 @@ function renderPedidos(pedidos, primera) {
       ${o.estado === 'en_camino' ? (o.tipo === 'recoger' ? '<div class="lin" style="color:#5B21B6;font-weight:600">🏪 Listo: esperando que el cliente lo recoja</div>' : `<div class="lin" style="color:#5B21B6;font-weight:600">🛵 En camino${horaLlegada(o) ? ' · llega ~' + esc(horaLlegada(o)) : ''}</div>`) : ''}
       <div class="resumen">${o.items.map(i => `<div class="l"><span>${i.cantidad}× ${nomItem(i)}</span><span>${money(i.precio * i.cantidad)}</span></div>`).join('')}${!['domicilio', 'regalo'].includes(o.tipo) ? '' : `<div class="l" style="color:#555"><span>Domicilio${kmTexto(o.distancia_km)}</span><span>${money(o.domicilio)}</span></div>`}</div>
       <div class="monto">${o.tipo === 'regalo' && !['por_verificar', 'rechazado'].includes(o.estado) ? '🎁 Ya pagado, no cobrar al entregar: ' : o.tipo === 'mesa' && !o.cuenta_cerrada ? 'Se suma a la cuenta de la mesa: ' : o.estado === 'por_verificar' ? 'Debe haber llegado: ' : efectivo && !['entregado', 'rechazado'].includes(o.estado) ? 'Cobrar en efectivo: ' : 'Total: '}${money(o.total)}</div>
-      ${o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
+      ${o.cancelado ? `<div class="lin"><span class="chip-regalo" style="background:#FEE2E2;color:#991B1B">❌ EL CLIENTE CANCELÓ ESTE PEDIDO · NO PREPARAR</span></div>${o.motivo && o.motivo.includes(': ') ? `<div class="lin" style="font-size:13px;color:#991B1B">Motivo: ${esc(o.motivo.split(': ').slice(1).join(': '))}</div>` : ''}${!efectivo && o.tipo !== 'mesa' ? '<div class="lin" style="font-size:13px">Si te llegó la transferencia, devuélvesela al cliente.</div>' : ''}`
+        : o.estado === 'rechazado' && o.motivo ? `<div class="lin" style="color:#991B1B">Motivo del rechazo: ${esc(o.motivo)}.${efectivo ? '' : ' Esperando otra captura del cliente.'}</div>` : ''}
       <div class="acc">
         <button class="pill" onclick="abrirComanda(${o.id})">🖨️ Comanda</button>
         ${o.tiene_comprobante ? `<button class="pill" onclick="verComprobante(${o.id})">🧾 Ver comprobante</button>` : ''}
