@@ -150,6 +150,21 @@ const ADIC_ENFRUTA_FRESAS = [['Minichip', 2000], ['Galletas Bridge', 2000], ['Ga
 const ADIC_ENFRUTA_FRUTAS = [['Arequipe', 1000], ['Salsa de fresa', 1000], ['Crema de leche', 1000], ['Chantilly', 2000], ['Leche condensada', 1000],
   ['Queso', 2000], ['Helado', 2000], ['Chocolate', 1000], ['Tarjeta personalizada', 1000]].map(([nombre, precio]) => ({ nombre, precio }));
 const CARGAS = [
+  { clave: 'carga_lavariante_menu', negocio: 'LA VARIANTE', productos: [
+    { nombre: 'Bocachico frito', precio: 25000, seccion: 'Pescados', img: 'variante_bocachico.jpg', descripcion: 'Bocachico frito, servido con arroz, patacones y ensalada.' },
+    { nombre: 'Mojarra roja frita', precio: 25000, seccion: 'Pescados', img: 'variante_mojarra.jpg', descripcion: 'Mojarra roja frita, servida con arroz, patacones y ensalada.' },
+    { nombre: 'Mojarra negra frita', precio: 25000, seccion: 'Pescados', img: 'variante_mojarra.jpg', descripcion: 'Mojarra negra frita, servida con arroz, patacones y ensalada.' },
+    { nombre: 'Morocoyo en leche de coco', precio: 30000, seccion: 'En leche de coco', img: 'variante_morocoyo.jpg', descripcion: 'Plato individual. ¡Tradición de nuestra tierra!' },
+    { nombre: 'Ñeque en leche de coco', precio: 30000, seccion: 'En leche de coco', img: 'variante_neque.jpg', descripcion: 'Plato individual con arroz, patacones y ensalada.' },
+    { nombre: 'Pavo en leche de coco', precio: 24000, seccion: 'En leche de coco', img: 'variante_pavo.jpg', descripcion: 'Plato individual con arroz, patacón y ensalada.' },
+    { nombre: 'Gallina en leche de coco', precio: 24000, seccion: 'En leche de coco', img: 'variante_gallina.jpg', descripcion: 'Plato individual con arroz, patacón y ensalada.' },
+    { nombre: 'Conejo desmechado en leche de coco', precio: 22000, seccion: 'En leche de coco', img: 'variante_conejo.jpg', descripcion: 'Plato individual con arroz, yuca frita y ensalada.' },
+    { nombre: 'Churrasco', precio: 22000, seccion: 'Carnes y pollo', img: 'variante_churrasco.jpg', descripcion: 'Churrasco asado, con arroz, papas fritas y ensalada.' },
+    { nombre: 'Cerdo asado', precio: 20000, seccion: 'Carnes y pollo', img: 'variante_cerdo.jpg', descripcion: 'Cerdo asado, con arroz, papas fritas y ensalada.' },
+    { nombre: 'Chicharrón', precio: 22000, seccion: 'Carnes y pollo', img: 'variante_chicharron.jpg', descripcion: 'Chicharrón crocante con limón y ensalada.' },
+    { nombre: 'Pechuga asada', precio: 20000, seccion: 'Carnes y pollo', img: 'variante_pechuga.jpg', descripcion: 'Pechuga a la plancha, con arroz y ensalada.' },
+    { nombre: 'Pechuga gratinada', precio: 24000, seccion: 'Carnes y pollo', img: 'variante_pechuga_gratinada.jpg', descripcion: 'Pechuga asada gratinada con queso, con arroz y ensalada.' },
+  ] },
   { clave: 'carga_enfruta2_menu', negocio: 'Enfruta2_df', productos: [
     { nombre: 'Whitecreamy', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Fresas, crema, chantilly, Piazza y leche condensada.', adicionales: ADIC_ENFRUTA_FRESAS },
     { nombre: 'Chocofress', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas, crema, chantilly, chocolate y Oreo.', adicionales: ADIC_ENFRUTA_FRESAS },
