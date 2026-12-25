@@ -144,88 +144,11 @@ async function iniciarDB() {
   await q(`DELETE FROM sesiones WHERE creado < now() - interval '${DIAS_SESION} days'`);
 }
 
-// Productos que el admin pidió cargar una sola vez (no se repiten aunque luego se borren)
-const ADIC_ENFRUTA_FRESAS = [['Minichip', 2000], ['Galletas Bridge', 2000], ['Galleta Festival', 2000], ['Chispitas de M&M', 2000],
-  ['Galleta Milo', 2000], ['Galleta Nucita', 2000], ['Chocolatina Jet', 2000], ['Quipito', 2000], ['Tarjeta personalizada', 1000]].map(([nombre, precio]) => ({ nombre, precio }));
-const ADIC_ENFRUTA_FRUTAS = [['Arequipe', 1000], ['Salsa de fresa', 1000], ['Crema de leche', 1000], ['Chantilly', 2000], ['Leche condensada', 1000],
-  ['Queso', 2000], ['Helado', 2000], ['Chocolate', 1000], ['Tarjeta personalizada', 1000]].map(([nombre, precio]) => ({ nombre, precio }));
-const CARGAS = [
-  { clave: 'carga_lavariante_menu', negocio: 'LA VARIANTE', productos: [
-    { nombre: 'Bocachico frito', precio: 25000, seccion: 'Pescados', img: 'variante_bocachico.jpg', descripcion: 'Bocachico frito, servido con arroz, patacones y ensalada.' },
-    { nombre: 'Mojarra roja frita', precio: 25000, seccion: 'Pescados', img: 'variante_mojarra.jpg', descripcion: 'Mojarra roja frita, servida con arroz, patacones y ensalada.' },
-    { nombre: 'Mojarra negra frita', precio: 25000, seccion: 'Pescados', img: 'variante_mojarra.jpg', descripcion: 'Mojarra negra frita, servida con arroz, patacones y ensalada.' },
-    { nombre: 'Morocoyo en leche de coco', precio: 30000, seccion: 'En leche de coco', img: 'variante_morocoyo.jpg', descripcion: 'Plato individual. ¡Tradición de nuestra tierra!' },
-    { nombre: 'Ñeque en leche de coco', precio: 30000, seccion: 'En leche de coco', img: 'variante_neque.jpg', descripcion: 'Plato individual con arroz, patacones y ensalada.' },
-    { nombre: 'Pavo en leche de coco', precio: 24000, seccion: 'En leche de coco', img: 'variante_pavo.jpg', descripcion: 'Plato individual con arroz, patacón y ensalada.' },
-    { nombre: 'Gallina en leche de coco', precio: 24000, seccion: 'En leche de coco', img: 'variante_gallina.jpg', descripcion: 'Plato individual con arroz, patacón y ensalada.' },
-    { nombre: 'Conejo desmechado en leche de coco', precio: 22000, seccion: 'En leche de coco', img: 'variante_conejo.jpg', descripcion: 'Plato individual con arroz, yuca frita y ensalada.' },
-    { nombre: 'Churrasco', precio: 22000, seccion: 'Carnes y pollo', img: 'variante_churrasco.jpg', descripcion: 'Churrasco asado, con arroz, papas fritas y ensalada.' },
-    { nombre: 'Cerdo asado', precio: 20000, seccion: 'Carnes y pollo', img: 'variante_cerdo.jpg', descripcion: 'Cerdo asado, con arroz, papas fritas y ensalada.' },
-    { nombre: 'Chicharrón', precio: 22000, seccion: 'Carnes y pollo', img: 'variante_chicharron.jpg', descripcion: 'Chicharrón crocante con limón y ensalada.' },
-    { nombre: 'Pechuga asada', precio: 20000, seccion: 'Carnes y pollo', img: 'variante_pechuga.jpg', descripcion: 'Pechuga a la plancha, con arroz y ensalada.' },
-    { nombre: 'Pechuga gratinada', precio: 24000, seccion: 'Carnes y pollo', img: 'variante_pechuga_gratinada.jpg', descripcion: 'Pechuga asada gratinada con queso, con arroz y ensalada.' },
-  ] },
-  { clave: 'carga_enfruta2_menu', negocio: 'Enfruta2_df', productos: [
-    { nombre: 'Whitecreamy', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Fresas, crema, chantilly, Piazza y leche condensada.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Chocofress', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas, crema, chantilly, chocolate y Oreo.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Creamquipiito', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas, crema, chantilly, arequipe y brownie.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Fresmeren', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Fresas, crema, chantilly y merengue.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Frublea', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_fresas_2.jpg', descripcion: 'Fresas, crema, obleas, arequipe y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Fruticrem', precio: 15000, seccion: 'Fresas con crema', img: 'enfruta_esp_1.jpg', descripcion: 'Frutas, crema y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Chantycrem', precio: 16000, seccion: 'Fresas con crema', img: 'enfruta_esp_2.jpg', descripcion: 'Fresas, chantilly y Chocogol.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Blackcream', precio: 15000, seccion: 'Productos especiales', img: 'enfruta_fresas_1.jpg', descripcion: 'Fresas con crema, Oreo de vainilla o chocolate y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Milocream', precio: 15000, seccion: 'Productos especiales', img: 'enfruta_esp_2.jpg', descripcion: 'Fresas con crema, Milo y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Nucicream', precio: 15000, seccion: 'Productos especiales', img: 'enfruta_fresas_2.jpg', descripcion: 'Fresas con crema, Nucita, topping de tu gusto y chantilly.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'Brownie con helado', precio: 12000, seccion: 'Brownie con helado', img: 'enfruta_brownie.jpg', descripcion: 'Brownie con helado.', adicionales: ADIC_ENFRUTA_FRESAS },
-    { nombre: 'La Griega', precio: 16000, seccion: 'Frutas', img: 'enfruta_frutas_1.jpg', descripcion: 'Frutas con base de yogurt griego.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'La Sencilla', precio: 8000, seccion: 'Frutas', img: 'enfruta_frutas_1.jpg', descripcion: 'Solo frutas.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'Manjar', precio: 9000, seccion: 'Frutas', img: 'enfruta_frutas_2.jpg', descripcion: 'Ensalada de frutas con arequipe.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'Creamyy', precio: 9000, seccion: 'Frutas', img: 'enfruta_crema.jpg', descripcion: 'Frutas con crema de leche.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'La Lecherita', precio: 9000, seccion: 'Frutas', img: 'enfruta_crema.jpg', descripcion: 'Frutas con leche condensada.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'Yogui', precio: 14000, seccion: 'Frutas', img: 'enfruta_frutas_1.jpg', descripcion: 'Frutas con yogurt de tu elección.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'Gelato', precio: 14000, seccion: 'Frutas', img: 'enfruta_frutas_2.jpg', descripcion: 'Frutas con helado de tu preferencia.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'Cheesy', precio: 10000, seccion: 'Frutas', img: 'enfruta_crema.jpg', descripcion: 'Frutas con queso.', adicionales: ADIC_ENFRUTA_FRUTAS },
-    { nombre: 'La Favorita', precio: 9000, seccion: 'Frutas', img: 'enfruta_granola.jpg', descripcion: 'Frutas con granola.', adicionales: ADIC_ENFRUTA_FRUTAS },
-  ] },
-  { clave: 'carga_gordita_menu', negocio: 'La gordita del sazón', productos: [
-    { nombre: 'Sancocho', precio: 15000, seccion: 'Sopas', img: 'gordita_sancocho.jpg', descripcion: 'Sancocho tradicional servido con su acompañamiento.' },
-    { nombre: 'Pollo frito', precio: 15000, seccion: 'Fritos', img: 'gordita_pollo_frito.jpg', descripcion: 'Presa de pollo frito, crocante por fuera y jugoso por dentro.' },
-    { nombre: 'Pescado frito (mediano)', precio: 20000, seccion: 'Fritos', img: 'gordita_pescado.jpg', descripcion: 'Pescado frito entero, tamaño mediano.' },
-    { nombre: 'Pescado frito (grande)', precio: 25000, seccion: 'Fritos', img: 'gordita_pescado.jpg', descripcion: 'Pescado frito entero, tamaño grande.' },
-    { nombre: 'Chicharrón', precio: 15000, seccion: 'Fritos', img: 'gordita_chicharron.jpg', descripcion: 'Chicharrón de cerdo bien tostadito.' },
-    { nombre: 'Cerdo asado', precio: 15000, seccion: 'Asados', img: 'gordita_cerdo_asado.jpg', descripcion: 'Carne de cerdo asada a la brasa.' },
-    { nombre: 'Carne asada', precio: 15000, seccion: 'Asados', img: 'gordita_carne_asada.jpg', descripcion: 'Carne de res asada.' },
-    { nombre: 'Pechuga asada', precio: 15000, seccion: 'Asados', img: 'gordita_pechuga.jpg', descripcion: 'Pechuga de pollo asada.' },
-    { nombre: 'Lengua en salsa', precio: 15000, seccion: 'En salsa', img: 'gordita_lengua.jpg', descripcion: 'Lengua de res en salsa criolla.' },
-    { nombre: 'Muchacho en salsa', precio: 15000, seccion: 'En salsa', img: 'gordita_muchacho.jpg', descripcion: 'Muchacho de res en salsa.' },
-    { nombre: 'Costilla de cerdo en salsa BBQ', precio: 15000, seccion: 'En salsa', img: 'gordita_costilla.jpg', descripcion: 'Costilla de cerdo bañada en salsa BBQ.' },
-    { nombre: 'Carne desmechada', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_desmechada.jpg', descripcion: 'Carne de res desmechada en hogao.' },
-    { nombre: 'Carne molida', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_molida.jpg', descripcion: 'Carne molida guisada.' },
-    { nombre: 'Conejo desmechado', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_conejo.jpg', descripcion: 'Conejo desmechado y guisado.' },
-    { nombre: 'Carne guisada', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_carne_guisada.jpg', descripcion: 'Carne de res guisada.' },
-    { nombre: 'Cerdo guisado', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_cerdo_guisado.jpg', descripcion: 'Carne de cerdo guisada.' },
-    { nombre: 'Mondongo guisado', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_mondongo.jpg', descripcion: 'Mondongo guisado.' },
-    { nombre: 'Gallina guisada', precio: 15000, seccion: 'Guisados y desmechados', img: 'gordita_gallina.jpg', descripcion: 'Gallina criolla guisada.' },
-  ] },
-  { clave: 'carga_kami_maracumango', negocio: 'Paletas Kami', productos: [{ nombre: 'Maracumango', precio: 2000, descripcion: 'Paleta artesanal de maracuyá y mango', seccion: '' }] },
-  { clave: 'carga_charlotte_menu', negocio: 'Charlotte Restaurante', productos: [
-    { nombre: 'Hamburguesa sencilla', precio: 15000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
-      descripcion: 'Pan de ajonjolí, tomate, cebolla caramelizada, lechuga crespa, carne de res (180 g), queso mozzarella y jamón.' },
-    { nombre: 'Hamburguesa Carlota', precio: 20000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
-      descripcion: 'Pan de ajonjolí, tomate, cebolla caramelizada, tocineta, carne de res (180 g), queso mozzarella, queso costeño, salchicha ranchera y chicharrón.' },
-    { nombre: 'Hamburguesa Carlota doble', precio: 25000, seccion: 'Hamburguesas', img: 'charlotte_hamburguesa.jpg',
-      descripcion: 'Todo el sabor de la Carlota con doble porción de carne de res (180 g c/u).' },
-    { nombre: 'Salchipapa Carlota', precio: 18000, seccion: 'Salchipapas', img: 'charlotte_salchipapa.jpg',
-      descripcion: 'Papa, carne desmechada, chicharrón, queso costeño asado, queso mozzarella, salchicha premium, maíz tierno, pollo desmechado en salsa y tocineta.' },
-    { nombre: 'Salchipapa Carlota sencilla', precio: 15000, seccion: 'Salchipapas', img: 'charlotte_salchipapa.jpg',
-      descripcion: 'Papa, lechuga, chicharrón, chorizo, salchicha y queso fundido.' },
-  ] },
-  { clave: 'carga_cerodieta_menu', negocio: 'CeroDieta', productos: [{"nombre": "Salchipapa especial", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Ranchipollo", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa ranchera", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa mixta", "precio": 18000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Choripollo", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Butipapa", "precio": 16000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa sencilla", "precio": 13000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 2 personas", "precio": 17000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 3 personas", "precio": 22000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 4 personas", "precio": 32000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 5 personas", "precio": 37000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 6 personas", "precio": 42000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 7 personas", "precio": 47000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Salchipapa familiar · 8 personas", "precio": 60000, "seccion": "Salchipapas", "descripcion": ""}, {"nombre": "Perro sencillo", "precio": 7000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro ranchero", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Perro suizo", "precio": 17000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Choriperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Butiperro", "precio": 13000, "seccion": "Perros", "descripcion": ""}, {"nombre": "Hamburguesa sencilla", "precio": 14000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa doble carne", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Hamburguesa carne y pollo", "precio": 18000, "seccion": "Hamburguesas", "descripcion": ""}, {"nombre": "Punta gorda", "precio": 28000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Pechuga", "precio": 18000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Chorizo", "precio": 8000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Picada 4 carnes", "precio": 30000, "seccion": "Carnes", "descripcion": ""}, {"nombre": "Jugo de guanábana", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de zapote", "precio": 9000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de maracuyá", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de mora", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de lulo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de níspero", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Milo", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de fresa", "precio": 8000, "seccion": "Jugos", "descripcion": ""}, {"nombre": "Jugo de tomate de árbol", "precio": 8000, "seccion": "Jugos", "descripcion": ""}] },
-];
-// QR de pago que el admin pidió poner a un negocio (una sola vez)
-const CARGAS_QR = [
-  { clave: 'carga_qr_michepop_1', negocio_id: 9, nombre_empieza: 'Miche Pop', archivo: 'michepop_qr.jpg' },
-];
+// Cargas de una sola vez (menús o QR que el admin pide subir). Cada una tiene una clave guardada en ajustes_app,
+// así no se repite. Cuando ya se ejecutaron en la página, se borran de aquí: los datos quedan en la base de datos.
+// Ejemplo: { clave: 'carga_x_menu', negocio: 'Nombre exacto', productos: [{ nombre, precio, seccion, descripcion, img: 'archivo.jpg', adicionales }] }
+const CARGAS = [];
+const CARGAS_QR = [];
 async function cargasUnicas() {
   for (const c of CARGAS_QR) {
     try {
@@ -469,6 +392,7 @@ function estaAbierto(horario) {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+app.use(require('compression')());   // la página y los datos viajan comprimidos (menos datos móviles)
 app.use(express.json({ limit: '100kb' }));
 const subir = multer({ storage: multer.memoryStorage(), limits: { fileSize: 6 * 1024 * 1024, files: 1 } });
 const conArchivo = campo => (req, res, next) => subir.single(campo)(req, res, e => {
