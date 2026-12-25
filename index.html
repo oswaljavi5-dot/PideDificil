@@ -66,6 +66,14 @@
   .cuenta-mesa .monto{font-weight:800;color:var(--verde-oscuro)}
   .btn-cancelar{display:block;width:100%;background:none;border:none;color:#B91C1C;font-weight:600;font-size:14px;padding:12px;margin-top:6px;cursor:pointer;text-decoration:underline;font-family:inherit}
   .btn-rojo{background:#DC2626;color:white;border:none;border-radius:12px;padding:12px;font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}
+  .modo-hor{display:flex;gap:6px;margin:8px 0 4px}
+  .modo-hor button{flex:1;border:2px solid #E5E7EB;background:white;border-radius:12px;padding:9px 6px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;color:#374151}
+  .modo-hor button.on{border-color:var(--verde);background:#ECFDF5;color:#065F46}
+  .dia-hor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid #F3F4F6}
+  .dia-hor label.check{margin:0;font-weight:600;text-transform:capitalize;grid-column:1/3}
+  .dia-hor input[type=time]{margin:0;padding:8px 4px;font-size:14px;width:100%;min-width:0;box-sizing:border-box}
+  .dia-hor .cerrado{display:none}
+  .dia-hor label.check .nota{font-weight:400;color:#9CA3AF;font-size:13px;margin-left:auto}
   .banda-regalo{grid-column:1/-1;display:flex;align-items:center;gap:10px;background:#FCE7F3;color:#831843;border:1px solid #FBCFE8;border-radius:14px;padding:11px 14px;font-size:13.5px;line-height:1.35;text-align:left;width:100%;cursor:pointer;font-family:inherit}
   .banda-regalo .ico{font-size:24px}
   .banda-regalo.activa{background:#831843;color:white;border-color:#831843;cursor:default}
@@ -683,8 +691,14 @@
 
     <div class="card-panel"><h2>🕒 Horario</h2>
       <label class="check"><input type="checkbox" id="hSiempre" onchange="alternarSiempre()"> Atiendo las 24 horas</label>
-      <div id="bloqueHoras"><div class="fila"><div><label>Abre</label><input type="time" id="hAbre"></div><div><label>Cierra</label><input type="time" id="hCierra"></div></div></div>
-      <label>Días que atiendo</label><div class="dias" id="hDias"></div>
+      <div id="bloqueModo"><div class="modo-hor">
+        <button type="button" id="hModoIgual" onclick="modoHorario(false)">Mismo horario todos los días</button>
+        <button type="button" id="hModoDia" onclick="modoHorario(true)">Un horario para cada día</button></div>
+      <div id="bloqueIgual"><div class="fila"><div><label>Abre</label><input type="time" id="hAbre"></div><div><label>Cierra</label><input type="time" id="hCierra"></div></div>
+      <label>Días que atiendo</label><div class="dias" id="hDias"></div></div>
+      <div id="bloquePorDia" class="hidden"><p style="font-size:12.5px;color:#6B7280;margin:6px 0">Desmarca los días que no abres. Si cierras después de medianoche, pon la hora de cierre del día siguiente (por ejemplo, abre 6:00 p. m. y cierra 2:00 a. m.).</p>
+        <div id="hSemana"></div>
+        <button type="button" class="btn-gris" style="margin-top:6px" onclick="copiarLunes()">Copiar el horario del lunes a todos los días</button></div></div>
       <div id="horarioMsg" class="msg"></div>
       <button class="btn-naranja" onclick="guardarHorario()">Guardar horario</button></div>
 
@@ -820,20 +834,24 @@ function ahora() {
 }
 const aMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
 function fmt(t) { let [h, m] = String(t).split(':').map(Number); const s = h >= 12 ? 'p. m.' : 'a. m.'; h = h % 12 || 12; return h + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + s; }
+// Horario de un día (0 = domingo): {abre, cierra} o null. Igual que en el servidor.
+function franjaDia(h, d) {
+  if (h.por_dia && Array.isArray(h.semana)) { const f = h.semana[d]; return f && f.abre && f.cierra ? f : null; }
+  return h.dias.includes(d) ? {abre: h.abre, cierra: h.cierra} : null;
+}
 function estado(n) {
   const h = Object.assign({}, HORARIO_DEFECTO, n.horario || {});
   if (h.pausado) return {abierto:false, texto:'Cerrado por hoy'};
   if (h.siempre) return {abierto:true, texto:'Abierto las 24 horas'};
-  if (!h.dias.length) return {abierto:false, texto:'Sin días de atención'};
-  const {dow, min} = ahora(), a = aMin(h.abre), c = aMin(h.cierra), dias = h.dias;
-  const abierto = a < c ? dias.includes(dow) && min >= a && min < c : (dias.includes(dow) && min >= a) || (dias.includes((dow + 6) % 7) && min < c);
-  if (abierto) return {abierto:true, texto:'Abierto · cierra ' + fmt(h.cierra)};
+  const {dow, min} = ahora(), hoy = franjaDia(h, dow), ayer = franjaDia(h, (dow + 6) % 7);
+  if (hoy) { const a = aMin(hoy.abre), c = aMin(hoy.cierra); if (a < c ? min >= a && min < c : min >= a) return {abierto:true, texto:'Abierto · cierra ' + fmt(hoy.cierra)}; }
+  if (ayer) { const a = aMin(ayer.abre), c = aMin(ayer.cierra); if (a > c && min < c) return {abierto:true, texto:'Abierto · cierra ' + fmt(ayer.cierra)}; }
   for (let d = 0; d <= 7; d++) {
-    const dia = (dow + d) % 7;
-    if (!dias.includes(dia) || (d === 0 && min >= a)) continue;
-    return {abierto:false, texto:'Cerrado · abre ' + (d === 0 ? 'hoy' : d === 1 ? 'mañana' : 'el ' + NOMBRES_DIA[dia]) + ' a las ' + fmt(h.abre)};
+    const dia = (dow + d) % 7, f = franjaDia(h, dia);
+    if (!f || (d === 0 && min >= aMin(f.abre))) continue;
+    return {abierto:false, texto:'Cerrado · abre ' + (d === 0 ? 'hoy' : d === 1 ? 'mañana' : 'el ' + NOMBRES_DIA[dia]) + ' a las ' + fmt(f.abre)};
   }
-  return {abierto:false, texto:'Cerrado'};
+  return {abierto:false, texto:h.por_dia || h.dias.length ? 'Cerrado' : 'Sin días de atención'};
 }
 const lineaEstado = n => { const e = estado(n); return `<div class="estado ${e.abierto ? 'on' : 'off'}"><span class="dot"></span>${esc(e.texto)}</div>`; };
 
@@ -2450,6 +2468,12 @@ async function renderNegocioPanel(cargarForm) {
     document.getElementById('rcActivo').checked = !!n.recoger; document.getElementById('rcEfectivo').checked = n.recoger_efectivo !== false;
     document.getElementById('rcDireccion').value = n.direccion || ''; document.getElementById('rcOpciones').classList.toggle('hidden', !n.recoger);
     document.getElementById('hDias').innerHTML = ORDEN_CHIPS.map(c => `<button type="button" data-d="${c.d}" class="${h.dias.includes(c.d) ? 'on' : ''}" aria-label="${NOMBRES_DIA[c.d]}" onclick="this.classList.toggle('on')">${c.t}</button>`).join('');
+    const sem = Array.isArray(h.semana) ? h.semana : [0, 1, 2, 3, 4, 5, 6].map(d => h.dias.includes(d) ? {abre: h.abre, cierra: h.cierra} : null);
+    document.getElementById('hSemana').innerHTML = ORDEN_CHIPS.map(c => { const f = sem[c.d];
+      return `<div class="dia-hor" data-d="${c.d}"><label class="check"><input type="checkbox" ${f ? 'checked' : ''} onchange="pintarDiaHor(this)"> ${NOMBRES_DIA[c.d]}<span class="nota">${f ? 'abre · cierra' : 'Cerrado'}</span></label>
+        <input type="time" class="ha ${f ? '' : 'hidden'}" value="${f ? f.abre : h.abre}" aria-label="Abre el ${NOMBRES_DIA[c.d]}"><input type="time" class="hc ${f ? '' : 'hidden'}" value="${f ? f.cierra : h.cierra}" aria-label="Cierra el ${NOMBRES_DIA[c.d]}">
+        <span class="cerrado ${f ? 'hidden' : ''}">Cerrado</span></div>`; }).join('');
+    modoHorario(!!h.por_dia);
     alternarSiempre();
   }
   if (cargarForm || !listaCatProd.length) { await cargarCatProd(); if (editandoId === null) opcionesCatProd(document.getElementById('prodSeccion').value); }
@@ -2517,12 +2541,36 @@ async function guardarUbicacionNegocio() {
     mostrar('ubicMsg', e.code === 1 ? 'Debes permitir la ubicación en el navegador para guardarla' : e.code ? 'No pudimos obtener tu ubicación. Revisa que el GPS esté encendido.' : e.message);
   }
 }
-function alternarSiempre() { document.getElementById('bloqueHoras').classList.toggle('hidden', document.getElementById('hSiempre').checked); }
+function alternarSiempre() { document.getElementById('bloqueModo').classList.toggle('hidden', document.getElementById('hSiempre').checked); }
+let horarioPorDia = false;
+function modoHorario(porDia) {
+  horarioPorDia = porDia;
+  document.getElementById('hModoIgual').classList.toggle('on', !porDia); document.getElementById('hModoDia').classList.toggle('on', porDia);
+  document.getElementById('bloqueIgual').classList.toggle('hidden', porDia); document.getElementById('bloquePorDia').classList.toggle('hidden', !porDia);
+}
+function pintarDiaHor(chk) {
+  const fila = chk.closest('.dia-hor');
+  fila.querySelectorAll('input[type=time]').forEach(i => i.classList.toggle('hidden', !chk.checked));
+  fila.querySelector('.cerrado').classList.toggle('hidden', chk.checked);
+  fila.querySelector('.nota').textContent = chk.checked ? 'abre · cierra' : 'Cerrado';
+}
+function copiarLunes() {
+  const filas = [...document.querySelectorAll('#hSemana .dia-hor')], lun = filas.find(f => f.dataset.d === '1');
+  const a = lun.querySelector('.ha').value, c = lun.querySelector('.hc').value;
+  filas.forEach(f => { if (f.querySelector('input[type=checkbox]').checked) { f.querySelector('.ha').value = a; f.querySelector('.hc').value = c; } });
+}
 async function guardarHorario() {
   const siempre = document.getElementById('hSiempre').checked;
   const dias = [...document.querySelectorAll('#hDias button.on')].map(b => parseInt(b.dataset.d, 10));
+  const semana = [null, null, null, null, null, null, null];
+  for (const f of document.querySelectorAll('#hSemana .dia-hor')) {
+    if (!f.querySelector('input[type=checkbox]').checked) continue;
+    const abre = f.querySelector('.ha').value, cierra = f.querySelector('.hc').value;
+    if (horarioPorDia && (!abre || !cierra)) return mostrar('horarioMsg', 'Escribe la hora de abrir y de cerrar del ' + NOMBRES_DIA[f.dataset.d]);
+    semana[f.dataset.d] = {abre, cierra};
+  }
   try {
-    await api('/mi-negocio/ajustes', {method: 'PUT', body: {siempre, abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias}});
+    await api('/mi-negocio/ajustes', {method: 'PUT', body: Object.assign({siempre, por_dia: horarioPorDia}, horarioPorDia ? {semana} : {abre: document.getElementById('hAbre').value || undefined, cierra: document.getElementById('hCierra').value || undefined, dias})});
     await renderNegocioPanel(false); mostrar('horarioMsg', 'Guardado', 'ok');
   } catch (e) { mostrar('horarioMsg', e.message); }
 }

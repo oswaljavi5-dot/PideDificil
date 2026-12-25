@@ -449,14 +449,20 @@ function ahora() {
   return { dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(g('weekday')), min: parseInt(g('hour'), 10) * 60 + parseInt(g('minute'), 10) };
 }
 const aMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + (m || 0); };
+// Horario de un día (0 = domingo): {abre, cierra} o null si ese día no atiende.
+// Con por_dia cada día tiene su propio horario (h.semana[d]); si no, es el mismo para los días marcados.
+function franjaDia(h, d) {
+  if (h.por_dia && Array.isArray(h.semana)) { const f = h.semana[d]; return f && f.abre && f.cierra ? f : null; }
+  return h.dias.includes(d) ? { abre: h.abre, cierra: h.cierra } : null;
+}
 function estaAbierto(horario) {
   const h = Object.assign({}, HORARIO_DEFECTO, horario || {});
   if (h.pausado) return false;
   if (h.siempre) return true;
-  if (!h.dias.length) return false;
-  const { dow, min } = ahora(), a = aMin(h.abre), c = aMin(h.cierra);
-  return a < c ? h.dias.includes(dow) && min >= a && min < c
-    : (h.dias.includes(dow) && min >= a) || (h.dias.includes((dow + 6) % 7) && min < c);
+  const { dow, min } = ahora(), hoy = franjaDia(h, dow), ayer = franjaDia(h, (dow + 6) % 7);
+  if (hoy) { const a = aMin(hoy.abre), c = aMin(hoy.cierra); if (a < c ? min >= a && min < c : min >= a) return true; }
+  if (ayer) { const a = aMin(ayer.abre), c = aMin(ayer.cierra); if (a > c && min < c) return true; }   // venía abierto desde anoche
+  return false;
 }
 
 // ---------- app ----------
@@ -1064,7 +1070,21 @@ app.put('/api/mi-negocio/ajustes', soloNegocio, h(async (req, res) => {
     if (!Array.isArray(b.dias)) err('Días no válidos');
     hor.dias = [...new Set(b.dias.map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   }
-  if (!hor.siempre && hor.abre === hor.cierra) err('La hora de apertura y de cierre no pueden ser iguales');
+  if ('por_dia' in b) hor.por_dia = !!b.por_dia;
+  if (b.semana !== undefined) {
+    if (!Array.isArray(b.semana) || b.semana.length !== 7) err('Horario por días no válido');
+    const NOM = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+    hor.semana = b.semana.map((f, d) => {
+      if (!f) return null;
+      if (!hora.test(f.abre) || !hora.test(f.cierra)) err('Revisa las horas del ' + NOM[d]);
+      if (f.abre === f.cierra) err('El ' + NOM[d] + ' la hora de apertura y de cierre no pueden ser iguales');
+      return { abre: f.abre, cierra: f.cierra };
+    });
+  }
+  if (hor.por_dia) {
+    if (!Array.isArray(hor.semana) || !hor.semana.some(Boolean)) err('Marca al menos un día en que atiendes');
+    hor.dias = hor.semana.map((f, d) => f ? d : -1).filter(d => d >= 0);   // se guarda también por compatibilidad
+  } else if (!hor.siempre && hor.abre === hor.cierra) err('La hora de apertura y de cierre no pueden ser iguales');
   if (b.domicilio !== undefined) {
     const d = entero(b.domicilio);
     if (String(b.domicilio).trim() === '') domicilio = 0;
